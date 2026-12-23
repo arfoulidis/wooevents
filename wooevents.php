@@ -2,7 +2,7 @@
 /**
  * Plugin Name: WooEvents
  * Description: Manage WooCommerce virtual event & workshop tickets with push-button date/time selectors, exclusive cart, simplified checkout, custom QR confirmation emails, automated reminder & review emails, admin test mode, and QR check-in.
- * Version: 1.2.2
+ * Version: 1.2.3
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * WC requires at least: 8.0
@@ -11,7 +11,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'WOOEVENTS_VERSION', '1.2.2' );
+define( 'WOOEVENTS_VERSION', '1.2.3' );
 define( 'WOOEVENTS_FILE', __FILE__ );
 define( 'WOOEVENTS_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WOOEVENTS_URL', plugin_dir_url( __FILE__ ) );

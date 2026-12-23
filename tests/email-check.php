@@ -359,6 +359,9 @@ we_assert( $cron_stats_busy['reminders_sent'] === 0 && count( $GLOBALS['we_test_
 $GLOBALS['we_test_now'] = '2026-12-23 14:15:00';
 $cron_stats_recovered = WooEvents_Emails::process_scheduled_emails();
 we_assert( $cron_stats_recovered['reminders_sent'] === 1 && count( $GLOBALS['we_test_mails'] ) === 1, 'Cron recovers stalled sending row and sends exactly 1 reminder' );
+$sent_body = $GLOBALS['we_test_mails'][0]['body'];
+we_assert( strpos( $sent_body, '&amp;amp;' ) === false, 'Sent email QR URL must not be double-escaped' );
+we_assert( preg_match( '/<img src="https:\/\/example\.com\/\?we_qr=WE-[A-Z0-9]{10}&amp;sig=[a-f0-9]{16}"/', $sent_body ) === 1, 'Sent email QR img src has single-escaped &amp;sig=' );
 $cron_stats_again = WooEvents_Emails::process_scheduled_emails();
 we_assert( $cron_stats_again['reminders_sent'] === 0 && count( $GLOBALS['we_test_mails'] ) === 1, 'Subsequent cron skips sent reminder' );
 

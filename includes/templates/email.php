@@ -204,7 +204,7 @@ defined( 'ABSPATH' ) || exit;
 									$qr_bin = WooEvents_QR::render_png( WooEvents_Helpers::get_verify_url( $t['ticket_code'], $sig ), 5, 4 );
 									$qr_src = 'data:image/png;base64,' . base64_encode( $qr_bin );
 								} else {
-									$qr_src = esc_url( WooEvents_Helpers::get_qr_image_url( $t['ticket_code'], $sig ) );
+									$qr_src = WooEvents_Helpers::get_qr_image_url( $t['ticket_code'], $sig );
 								}
 								$seat_badge = $total_tickets > 1
 									? sprintf( WooEvents_Helpers::t( 'Θέση %d από %d', 'Seat %d of %d' ), $idx + 1, $total_tickets )
@@ -235,7 +235,7 @@ defined( 'ABSPATH' ) || exit;
 											</div>
 										</td>
 										<td style="padding:14px 16px;width:162px;text-align:center;vertical-align:middle;border-left:1px dashed #e5e2d9;">
-											<img src="<?php echo esc_attr( $qr_src ); ?>" width="142" height="142" alt="<?php echo esc_attr( $t['ticket_code'] ); ?>" style="display:block;margin:0 auto;border:1px solid #eceae2;padding:4px;border-radius:6px;background-color:#ffffff;" />
+											<img src="<?php echo ! empty( $ctx['inline_qr'] ) ? esc_attr( $qr_src ) : esc_url( $qr_src ); ?>" width="142" height="142" alt="<?php echo esc_attr( $t['ticket_code'] ); ?>" style="display:block;margin:0 auto;border:1px solid #eceae2;padding:4px;border-radius:6px;background-color:#ffffff;" />
 										</td>
 									</tr>
 								</table>
