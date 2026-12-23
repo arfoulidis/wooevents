@@ -1,0 +1,283 @@
+<?php
+
+defined( 'ABSPATH' ) || exit;
+
+class WooEvents_Checkout {
+	public static function init(): void {
+		// Simplified checkout fields (Classic + Blocks)
+		add_filter( 'woocommerce_checkout_fields', [ __CLASS__, 'filter_checkout_fields' ], 999 );
+		add_filter( 'woocommerce_billing_fields', [ __CLASS__, 'filter_billing_fields' ], 999 );
+		add_filter( 'woocommerce_enable_order_notes_field', [ __CLASS__, 'filter_order_notes_field' ], 99 );
+		add_filter( 'woocommerce_ship_to_different_address_checked', [ __CLASS__, 'filter_ship_to_different' ], 99 );
+		add_filter( 'woocommerce_default_address_fields', [ __CLASS__, 'filter_default_address_fields' ], 999 );
+		add_filter( 'woocommerce_get_country_locale', [ __CLASS__, 'filter_country_locale' ], 999 );
+		add_filter( 'pre_option_woocommerce_checkout_phone_field', [ __CLASS__, 'force_blocks_phone_required' ] );
+		add_action( 'woocommerce_checkout_create_order', [ __CLASS__, 'ensure_order_country_fallback' ], 20, 2 );
+
+		// Payment gateway restrictions & Admin Test Mode
+		add_filter( 'woocommerce_available_payment_gateways', [ __CLASS__, 'filter_payment_gateways' ], 99 );
+		add_filter( 'woocommerce_payment_complete_order_status', [ __CLASS__, 'auto_complete_event_order' ], 20, 3 );
+
+		// Frontend styles & admin test UX
+		add_action( 'wp_enqueue_scripts', [ __CLASS__, 'enqueue_checkout_assets' ] );
+		add_filter( 'body_class', [ __CLASS__, 'add_body_class' ] );
+		add_action( 'woocommerce_before_checkout_form', [ __CLASS__, 'render_test_mode_banner' ], 5 );
+		add_action( 'admin_bar_menu', [ __CLASS__, 'add_admin_bar_test_indicator' ], 100 );
+		add_shortcode( 'wooevents_test_tools', [ __CLASS__, 'render_test_tools_shortcode' ] );
+	}
+
+	private static function is_checkout_or_store_api(): bool {
+		if ( defined( 'WOOCOMMERCE_CHECKOUT' ) && WOOCOMMERCE_CHECKOUT ) {
+			return true;
+		}
+		if ( function_exists( 'is_checkout' ) && is_checkout() && ( ! function_exists( 'is_wc_endpoint_url' ) || ! is_wc_endpoint_url() ) ) {
+			return true;
+		}
+		if ( defined( 'REST_REQUEST' ) && REST_REQUEST && isset( $_SERVER['REQUEST_URI'] ) ) {
+			$uri = (string) $_SERVER['REQUEST_URI'];
+			if ( strpos( $uri, '/wc/store/' ) !== false ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public static function force_blocks_phone_required( $pre ) {
+		if ( did_action( 'woocommerce_init' ) && self::is_checkout_or_store_api() && self::should_simplify_checkout() ) {
+			return 'required';
+		}
+		return $pre;
+	}
+
+	private static function should_simplify_checkout(): bool {
+		if ( ! WooEvents_Settings::get_bool( 'simplify_checkout' ) ) {
+			return false;
+		}
+		return WooEvents_Cart::is_event_only_cart();
+	}
+
+	public static function filter_checkout_fields( array $fields ): array {
+		if ( ! self::should_simplify_checkout() ) {
+			return $fields;
+		}
+		return WooEvents_Helpers::simplify_checkout_fields_array( $fields );
+	}
+
+	public static function filter_billing_fields( array $fields ): array {
+		if ( ! self::is_checkout_or_store_api() || ! self::should_simplify_checkout() ) {
+			return $fields;
+		}
+		$wrapped = WooEvents_Helpers::simplify_checkout_fields_array( [ 'billing' => $fields ] );
+		return $wrapped['billing'];
+	}
+
+	public static function filter_order_notes_field( bool $enabled ): bool {
+		if ( self::should_simplify_checkout() ) {
+			return false;
+		}
+		return $enabled;
+	}
+
+	public static function filter_ship_to_different( $checked ) {
+		if ( WooEvents_Cart::is_event_only_cart() ) {
+			return false;
+		}
+		return $checked;
+	}
+
+	public static function filter_default_address_fields( array $fields ): array {
+		if ( ! self::is_checkout_or_store_api() || ! self::should_simplify_checkout() ) {
+			return $fields;
+		}
+
+		$hide = [ 'company', 'address_1', 'address_2', 'city', 'state', 'postcode' ];
+		foreach ( $hide as $key ) {
+			if ( isset( $fields[ $key ] ) && is_array( $fields[ $key ] ) ) {
+				$fields[ $key ]['required'] = false;
+				$fields[ $key ]['hidden']   = true;
+			}
+		}
+		return $fields;
+	}
+
+	public static function filter_country_locale( array $locales ): array {
+		if ( ! self::is_checkout_or_store_api() || ! self::should_simplify_checkout() ) {
+			return $locales;
+		}
+
+		$hide = [ 'company', 'address_1', 'address_2', 'city', 'state', 'postcode' ];
+		foreach ( $locales as $country_code => $country_fields ) {
+			if ( ! is_array( $country_fields ) ) {
+				continue;
+			}
+			foreach ( $hide as $key ) {
+				if ( isset( $country_fields[ $key ] ) && is_array( $country_fields[ $key ] ) ) {
+					$locales[ $country_code ][ $key ]['required'] = false;
+					$locales[ $country_code ][ $key ]['hidden']   = true;
+				}
+			}
+		}
+		return $locales;
+	}
+
+	public static function ensure_order_country_fallback( WC_Order $order, array $data ): void {
+		if ( ! WooEvents_Helpers::is_event_only_order( $order ) ) {
+			return;
+		}
+		if ( $order->get_billing_country() === '' && function_exists( 'WC' ) && WC()->countries ) {
+			$base = (string) WC()->countries->get_base_country();
+			if ( $base !== '' ) {
+				$order->set_billing_country( $base );
+			}
+		}
+	}
+
+	public static function is_current_payment_for_event(): bool {
+		if ( function_exists( 'is_wc_endpoint_url' ) && is_wc_endpoint_url( 'order-pay' ) ) {
+			$order_id = absint( get_query_var( 'order-pay' ) );
+			if ( $order_id > 0 ) {
+				$order = wc_get_order( $order_id );
+				return $order instanceof WC_Order && WooEvents_Helpers::is_event_order( $order );
+			}
+		}
+
+		return WooEvents_Cart::cart_has_event();
+	}
+
+	public static function filter_payment_gateways( array $gateways ): array {
+		if ( is_admin() && ! wp_doing_ajax() ) {
+			return $gateways;
+		}
+
+		$is_event_order        = self::is_current_payment_for_event();
+		$disabled_ids          = WooEvents_Settings::get_array( 'disabled_gateways' );
+		$test_mode             = WooEvents_Settings::is_test_mode();
+		$is_admin              = current_user_can( 'manage_woocommerce' );
+		$allow_bacs_for_admins = WooEvents_Settings::get_bool( 'test_allow_bacs_for_admins' );
+
+		return WooEvents_Helpers::filter_payment_gateways_array(
+			$gateways,
+			$is_event_order,
+			$disabled_ids,
+			$test_mode,
+			$is_admin,
+			$allow_bacs_for_admins
+		);
+	}
+
+	public static function auto_complete_event_order( string $status, int $order_id, $order ): string {
+		if ( ! WooEvents_Settings::get_bool( 'auto_complete_orders' ) ) {
+			return $status;
+		}
+		$order_obj = $order instanceof WC_Order ? $order : wc_get_order( $order_id );
+		if ( $order_obj instanceof WC_Order && WooEvents_Helpers::is_event_only_order( $order_obj ) ) {
+			return 'completed';
+		}
+		return $status;
+	}
+
+	public static function add_body_class( array $classes ): array {
+		if ( self::is_checkout_or_store_api() && self::should_simplify_checkout() ) {
+			$classes[] = 'wooevents-simplified-checkout';
+		}
+		return $classes;
+	}
+
+	public static function enqueue_checkout_assets(): void {
+		$should_enqueue = false;
+
+		if ( function_exists( 'is_checkout' ) && is_checkout() ) {
+			$is_thankyou = function_exists( 'is_wc_endpoint_url' ) && is_wc_endpoint_url( 'order-received' );
+			if ( $is_thankyou || WooEvents_Cart::is_event_only_cart() ) {
+				$should_enqueue = true;
+			}
+		} elseif ( function_exists( 'is_wc_endpoint_url' ) && is_wc_endpoint_url( 'view-order' ) ) {
+			$should_enqueue = true;
+		}
+
+		if ( $should_enqueue ) {
+			wp_enqueue_style(
+				'wooevents-checkout',
+				WOOEVENTS_URL . 'assets/wooevents-checkout.css',
+				[],
+				WOOEVENTS_VERSION
+			);
+		}
+	}
+
+	public static function render_test_mode_banner(): void {
+		if ( ! WooEvents_Settings::is_test_mode() || ! current_user_can( 'manage_woocommerce' ) || ! WooEvents_Cart::cart_has_event() ) {
+			return;
+		}
+		$settings_url = admin_url( 'admin.php?page=wooevents&tab=settings' );
+		echo '<div class="wooevents-test-banner" role="status">';
+		echo '<strong>' . esc_html( WooEvents_Helpers::t( 'Δοκιμαστική Λειτουργία WooEvents (Μόνο Διαχειριστές)', 'WooEvents Test Mode Active (Admins Only)' ) ) . '</strong> — ';
+		echo esc_html( WooEvents_Helpers::t(
+			'Επίλεξε «Δοκιμαστική Πληρωμή WooEvents» παρακάτω για να δοκιμάσεις ολόκληρη τη ροή (ολοκλήρωση παραγγελίας, email & QR) χωρίς πραγματική χρέωση. Οι κανονικοί πελάτες δεν τη βλέπουν.',
+			'Select "WooEvents Test Payment" below to test the full order completed, email & QR flow without real payment. Regular customers cannot see it.'
+		) );
+		echo ' <a href="' . esc_url( $settings_url ) . '">' . esc_html( WooEvents_Helpers::t( 'Ρυθμίσεις', 'Settings' ) ) . '</a>';
+		echo '</div>';
+	}
+
+	public static function add_admin_bar_test_indicator( WP_Admin_Bar $wp_admin_bar ): void {
+		if ( ! WooEvents_Settings::is_test_mode() || ! current_user_can( 'manage_woocommerce' ) ) {
+			return;
+		}
+		$wp_admin_bar->add_node( [
+			'id'    => 'wooevents-test-mode',
+			'title' => '<span style="background:#b45309;color:#fff;padding:2px 8px;border-radius:3px;font-weight:600;">WooEvents: ' . esc_html( WooEvents_Helpers::t( 'Test Mode ON', 'Test Mode ON' ) ) . '</span>',
+			'href'  => admin_url( 'admin.php?page=wooevents&tab=settings' ),
+		] );
+	}
+
+	/**
+	 * Admin-only shortcode [wooevents_test_tools] for quick workshop checkout & email testing.
+	 * Outputs nothing to regular visitors or customers.
+	 */
+	public static function render_test_tools_shortcode(): string {
+		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+			return '';
+		}
+
+		$test_on      = WooEvents_Settings::is_test_mode();
+		$events       = WooEvents_Helpers::get_event_products();
+		$settings_url = admin_url( 'admin.php?page=wooevents&tab=settings' );
+		$emails_url   = admin_url( 'admin.php?page=wooevents&tab=emails' );
+		$queue_url    = admin_url( 'admin.php?page=wooevents&tab=automation' );
+
+		ob_start();
+		?>
+		<div class="wooevents-test-panel" style="border:2px dashed #2d4a3e;background:#f7f6f2;padding:18px 20px;border-radius:8px;margin:20px 0;font-family:inherit;">
+			<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+				<strong style="font-size:16px;color:#111;">WooEvents — <?php echo esc_html( WooEvents_Helpers::t( 'Πίνακας Δοκιμών (Μόνο Διαχειριστές)', 'Admin Test Panel (Admins Only)' ) ); ?></strong>
+				<span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:<?php echo $test_on ? '#15803d' : '#71717a'; ?>;color:#fff;">
+					<?php echo esc_html( $test_on ? WooEvents_Helpers::t( 'Test Mode: ΕΝΕΡΓΟ', 'Test Mode: ON' ) : WooEvents_Helpers::t( 'Test Mode: ΑΝΕΝΕΡΓΟ', 'Test Mode: OFF' ) ); ?>
+				</span>
+			</div>
+			<p style="margin:0 0 12px;font-size:14px;color:#3f3f46;">
+				<?php echo esc_html( WooEvents_Helpers::t(
+					'Αυτό το πλαίσιο είναι ορατό μόνο σε συνδεδεμένους διαχειριστές καταστήματος.',
+					'This panel is visible only to logged-in store administrators.'
+				) ); ?>
+			</p>
+			<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+				<a class="button" href="<?php echo esc_url( $settings_url ); ?>"><?php echo esc_html( WooEvents_Helpers::t( 'Ενεργοποίηση / Ρυθμίσεις Test Mode', 'Toggle Test Mode / Settings' ) ); ?></a>
+				<a class="button" href="<?php echo esc_url( $emails_url ); ?>"><?php echo esc_html( WooEvents_Helpers::t( 'Προεπισκόπηση & Δοκιμή Emails', 'Preview & Test Emails' ) ); ?></a>
+				<a class="button" href="<?php echo esc_url( $queue_url ); ?>"><?php echo esc_html( WooEvents_Helpers::t( 'Προγραμματισμένα Emails', 'Scheduled Emails' ) ); ?></a>
+			</div>
+			<?php if ( ! empty( $events ) ) : ?>
+				<div style="font-size:13px;color:#3f3f46;">
+					<strong><?php echo esc_html( WooEvents_Helpers::t( 'Γρήγορη δοκιμή workshop:', 'Quick test a workshop:' ) ); ?></strong>
+					<ul style="margin:6px 0 0 18px;">
+						<?php foreach ( $events as $ev ) : ?>
+							<li><a href="<?php echo esc_url( $ev->get_permalink() ); ?>"><?php echo esc_html( $ev->get_name() ); ?></a></li>
+						<?php endforeach; ?>
+					</ul>
+				</div>
+			<?php endif; ?>
+		</div>
+		<?php
+		return (string) ob_get_clean();
+	}
+}

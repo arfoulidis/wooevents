@@ -1,0 +1,64 @@
+.wooevents-attr-wrap.wooevents-enhanced select,
+.wooevents-attr-wrap.wooevents-enhanced .select2-container {
+	display: none !important;
+}
+
+.wooevents-product table.variations td.value::after,
+.wooevents-product table.variations td.value::before {
+	display: none !important;
+}
+
+.wooevents-btn-group {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 4px 0;
+}
+
+.wooevents-btn {
+	appearance: none;
+	-webkit-appearance: none;
+	background: #ffffff;
+	color: #111111;
+	border: 1px solid #111111;
+	padding: 10px 16px;
+	min-height: 44px;
+	font-size: 14px;
+	font-weight: 500;
+	line-height: 1.2;
+	cursor: pointer;
+	border-radius: 2px;
+	transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.wooevents-btn:hover:not(:disabled) {
+	background: #f3f3f3;
+}
+
+.wooevents-btn.is-selected {
+	background: #111111;
+	color: #ffffff;
+	border-color: #111111;
+}
+
+.wooevents-btn.is-selected:hover:not(:disabled) {
+	background: #222222;
+}
+
+.wooevents-btn:disabled,
+.wooevents-btn.is-disabled {
+	opacity: 0.38;
+	cursor: not-allowed;
+	text-decoration: line-through;
+	border-style: dashed;
+}
+
+.wooevents-btn:focus-visible {
+	outline: 2px solid #111111;
+	outline-offset: 2px;
+}
+
+.wooevents-product .stock.wooevents-low-stock {
+	color: #b45309;
+	font-weight: 600;
+}

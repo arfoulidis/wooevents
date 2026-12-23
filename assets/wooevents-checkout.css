@@ -1,0 +1,128 @@
+/* WooEvents simplified checkout & thank-you page styles */
+
+body.wooevents-simplified-checkout .woocommerce-billing-fields input.input-text,
+body.wooevents-simplified-checkout .woocommerce-billing-fields input[type="tel"],
+body.wooevents-simplified-checkout .woocommerce-billing-fields input[type="email"],
+body.wooevents-simplified-checkout .woocommerce-billing-fields input[type="text"] {
+	font-size: max(1rem, 1em);
+	min-height: 46px;
+}
+
+/* WooCommerce Blocks Checkout: hide prefilled country & optional fields cleanly ONLY on simplified event checkouts */
+body.wooevents-simplified-checkout .wc-block-checkout .wc-block-components-address-form__country,
+body.wooevents-simplified-checkout .wc-block-checkout .wc-block-components-address-form__address_1,
+body.wooevents-simplified-checkout .wc-block-checkout .wc-block-components-address-form__address_2,
+body.wooevents-simplified-checkout .wc-block-checkout .wc-block-components-address-form__city,
+body.wooevents-simplified-checkout .wc-block-checkout .wc-block-components-address-form__state,
+body.wooevents-simplified-checkout .wc-block-checkout .wc-block-components-address-form__postcode,
+body.wooevents-simplified-checkout .wc-block-checkout .wc-block-components-address-form__company,
+body.wooevents-simplified-checkout .wc-block-checkout .wc-block-checkout__add-note {
+	display: none !important;
+}
+
+.wooevents-test-banner {
+	background: #fffbeb;
+	border: 1px solid #f59e0b;
+	border-inline-start: 4px solid #b45309;
+	color: #78350f;
+	padding: 12px 16px;
+	border-radius: 6px;
+	margin-block-end: 20px;
+	font-size: 14px;
+	line-height: 1.5;
+}
+
+.wooevents-test-banner a {
+	color: #78350f;
+	font-weight: 700;
+	text-decoration: underline;
+}
+
+.wooevents-order-summary-card {
+	background: #f7f6f2;
+	border: 1px solid #e5e2d9;
+	border-radius: 10px;
+	padding: 20px 22px;
+	margin: 20px 0 24px;
+}
+
+.wooevents-order-summary-card h2 {
+	margin: 0 0 12px;
+	font-size: 20px;
+	line-height: 1.3;
+}
+
+.wooevents-order-meta-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+	gap: 12px;
+	margin-block-end: 16px;
+}
+
+.wooevents-order-meta-item {
+	background: #ffffff;
+	border: 1px solid #e7e5e4;
+	border-radius: 6px;
+	padding: 12px 14px;
+}
+
+.wooevents-order-meta-label {
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: #71717a;
+	margin-bottom: 4px;
+}
+
+.wooevents-order-meta-value {
+	font-size: 15px;
+	font-weight: 600;
+	color: #18181b;
+}
+
+.wooevents-order-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-top: 14px;
+}
+
+.wooevents-order-btn {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+	padding: 10px 16px;
+	border-radius: 6px;
+	font-size: 14px;
+	font-weight: 600;
+	text-decoration: none;
+	border: 1px solid #18181b;
+	background: #18181b;
+	color: #ffffff;
+}
+
+.wooevents-order-btn:hover {
+	opacity: 0.9;
+	color: #ffffff;
+}
+
+.wooevents-order-btn--secondary {
+	background: #ffffff;
+	color: #18181b;
+}
+
+.wooevents-order-btn--secondary:hover {
+	background: #f4f4f5;
+	color: #18181b;
+}
+
+.wooevents-order-extra-box {
+	margin-top: 16px;
+	padding: 14px 16px;
+	background: #ffffff;
+	border-inline-start: 3px solid #2d4a3e;
+	border-radius: 4px;
+	font-size: 14px;
+	line-height: 1.55;
+	color: #27272a;
+}

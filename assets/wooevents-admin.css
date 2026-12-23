@@ -1,0 +1,343 @@
+/* WooEvents Admin UI */
+
+.wooevents-admin-wrap .nav-tab-wrapper {
+	margin-bottom: 18px;
+}
+
+.wooevents-card {
+	background: #ffffff;
+	border: 1px solid #dcdcde;
+	border-radius: 6px;
+	padding: 20px 24px;
+	margin-bottom: 20px;
+	max-width: 1020px;
+}
+
+.wooevents-card h2 {
+	margin-top: 0;
+	padding-bottom: 10px;
+	border-bottom: 1px solid #f0f0f1;
+	font-size: 16px;
+}
+
+.wooevents-card .form-table th {
+	width: 240px;
+	padding-top: 14px;
+	padding-bottom: 14px;
+}
+
+.wooevents-card .form-table td {
+	padding-top: 12px;
+	padding-bottom: 12px;
+}
+
+.wooevents-tag-bar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 10px 0 18px;
+	padding: 12px 14px;
+	background: #f6f7f7;
+	border: 1px solid #dcdcde;
+	border-radius: 6px;
+	max-width: 1020px;
+}
+
+.wooevents-tag-btn {
+	appearance: none;
+	border: 1px solid #c3c4c7;
+	background: #ffffff;
+	color: #1d2327;
+	border-radius: 4px;
+	padding: 4px 8px;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 12px;
+	cursor: pointer;
+	line-height: 1.4;
+}
+
+.wooevents-tag-btn:hover {
+	background: #f0f0f1;
+	border-color: #2271b1;
+	color: #2271b1;
+}
+
+.wooevents-tag-btn:focus-visible {
+	outline: 2px solid #2271b1;
+	outline-offset: 1px;
+}
+
+.wooevents-email-tools {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	align-items: center;
+	margin-top: 14px;
+	padding-top: 14px;
+	border-top: 1px solid #f0f0f1;
+}
+
+.wooevents-badge {
+	display: inline-block;
+	padding: 3px 8px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.4;
+}
+
+.wooevents-badge--ok {
+	background: #dcfce7;
+	color: #166534;
+}
+
+.wooevents-badge--warn {
+	background: #fef3c7;
+	color: #92400e;
+}
+
+.wooevents-badge--err {
+	background: #fee2e2;
+	color: #991b1b;
+}
+
+.wooevents-badge--muted {
+	background: #f4f4f5;
+	color: #52525b;
+}
+
+.wooevents-gw-list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.wooevents-gw-list label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.wooevents-inline-check {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+
+.wooevents-inline-check input[type="checkbox"] {
+	margin-top: 3px;
+}
+
+.wooevents-stat-grid {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	margin: 14px 0;
+}
+
+.wooevents-stat-box {
+	background: #ffffff;
+	border: 1px solid #dcdcde;
+	border-radius: 6px;
+	padding: 12px 18px;
+	min-width: 170px;
+}
+
+.wooevents-stat-label {
+	font-size: 12px;
+	color: #646970;
+}
+
+.wooevents-stat-val {
+	font-size: 22px;
+	font-weight: 700;
+	margin-top: 4px;
+}
+
+/* Event Updates Broadcast UI */
+.wooevents-required {
+	color: #b91c1c;
+	margin-inline-start: 2px;
+}
+
+#wooevents-update-form input:user-invalid,
+#wooevents-update-form select:user-invalid,
+#wooevents-update-form textarea:user-invalid {
+	border-color: #b91c1c;
+}
+
+.wooevents-recipients-panel {
+	margin-top: 12px;
+	padding: 12px 14px;
+	background: #f8f7f3;
+	border: 1px solid #dcdcde;
+	border-radius: 6px;
+}
+
+.wooevents-recipients-summary {
+	font-size: 13px;
+	font-weight: 500;
+	color: #1d2327;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.wooevents-recipients-details {
+	margin-top: 10px;
+}
+
+.wooevents-recipients-details summary {
+	cursor: pointer;
+	font-size: 13px;
+	font-weight: 600;
+	color: #2271b1;
+}
+
+.wooevents-recipients-list {
+	margin: 10px 0 0;
+	padding: 8px 12px;
+	list-style: none;
+	max-height: 220px;
+	overflow-y: auto;
+	background: #ffffff;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+	font-size: 13px;
+}
+
+.wooevents-recipients-list li {
+	padding: 5px 0;
+	border-bottom: 1px solid #f0f0f1;
+}
+
+.wooevents-recipients-list li:last-child {
+	border-bottom: 0;
+}
+
+.wooevents-recip-email {
+	color: #50575e;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 12px;
+}
+
+.wooevents-recip-meta {
+	color: #646970;
+	font-size: 12px;
+}
+
+.wooevents-inline-error {
+	margin: 8px 0 0;
+	color: #b91c1c;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.wooevents-update-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	align-items: center;
+	margin-top: 16px;
+}
+
+.wooevents-history-details {
+	margin-top: 6px;
+}
+
+.wooevents-history-details summary {
+	cursor: pointer;
+	font-size: 12px;
+	color: #2271b1;
+}
+
+.wooevents-history-msg {
+	margin-top: 6px;
+	padding: 8px 10px;
+	background: #f6f7f7;
+	border-left: 3px solid #d97706;
+	border-radius: 4px;
+	font-size: 12px;
+	line-height: 1.5;
+	color: #1d2327;
+	white-space: normal;
+}
+
+/* Native confirmation modal dialog */
+dialog.wooevents-dialog {
+	max-width: 520px;
+	width: calc(100% - 32px);
+	padding: 22px 24px;
+	border: 1px solid #dcdcde;
+	border-radius: 8px;
+	box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+	background: #ffffff;
+	color: #1d2327;
+}
+
+dialog.wooevents-dialog:modal {
+	overscroll-behavior: contain;
+}
+
+dialog.wooevents-dialog::backdrop {
+	background: rgba(24, 24, 27, 0.55);
+	overflow: hidden;
+	overscroll-behavior: contain;
+}
+
+dialog.wooevents-dialog h1 {
+	margin: 0 0 10px;
+	font-size: 18px;
+	line-height: 1.3;
+	color: #1d2327;
+}
+
+.wooevents-dialog-desc {
+	margin: 0 0 14px;
+	font-size: 13px;
+	color: #50575e;
+}
+
+.wooevents-dialog-summary {
+	margin: 0 0 18px;
+	padding: 12px 14px;
+	background: #fffbeb;
+	border: 1px solid #fde68a;
+	border-left: 4px solid #d97706;
+	border-radius: 6px;
+	font-size: 13px;
+}
+
+.wooevents-dialog-summary > div {
+	margin-bottom: 6px;
+}
+
+.wooevents-dialog-summary > div:last-child {
+	margin-bottom: 0;
+}
+
+.wooevents-dialog-summary dt {
+	font-weight: 600;
+	color: #50575e;
+	display: inline;
+}
+
+.wooevents-dialog-summary dt::after {
+	content: ": ";
+}
+
+.wooevents-dialog-summary dd {
+	display: inline;
+	margin: 0;
+	color: #1d2327;
+	font-weight: 500;
+}
+
+.wooevents-dialog-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin: 0;
+}
