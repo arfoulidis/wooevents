@@ -14,6 +14,12 @@ class WooEvents_Checkout {
 		add_filter( 'pre_option_woocommerce_checkout_phone_field', [ __CLASS__, 'force_blocks_phone_required' ] );
 		add_action( 'woocommerce_checkout_create_order', [ __CLASS__, 'ensure_order_country_fallback' ], 20, 2 );
 
+		// Workshop checkout & order-received copy and cancellation policy
+		add_filter( 'woocommerce_order_button_text', [ __CLASS__, 'filter_order_button_text' ], 99 );
+		add_filter( 'woocommerce_thankyou_order_received_text', [ __CLASS__, 'filter_thankyou_order_received_text' ], 99, 2 );
+		add_filter( 'gettext', [ __CLASS__, 'filter_billing_heading_gettext' ], 20, 3 );
+		add_action( 'woocommerce_review_order_before_submit', [ __CLASS__, 'render_cancellation_policy' ], 15 );
+
 		// Payment gateway restrictions & Admin Test Mode
 		add_filter( 'woocommerce_available_payment_gateways', [ __CLASS__, 'filter_payment_gateways' ], 99 );
 		add_filter( 'woocommerce_payment_complete_order_status', [ __CLASS__, 'auto_complete_event_order' ], 20, 3 );
@@ -120,6 +126,82 @@ class WooEvents_Checkout {
 		return $locales;
 	}
 
+	public static function filter_order_button_text( string $text ): string {
+		if ( WooEvents_Cart::cart_has_event() ) {
+			return WooEvents_Helpers::t( 'Κλείσε τη θέση σου', 'Book your spot' );
+		}
+		return $text;
+	}
+
+	public static function filter_thankyou_order_received_text( string $text, $order = null ): string {
+		if ( $order instanceof WC_Order && WooEvents_Helpers::is_event_order( $order ) ) {
+			return WooEvents_Helpers::t( 'Σας ευχαριστούμε. Η θέση σας είναι κρατημένη.', 'Thank you. Your spot is reserved.' );
+		}
+		return $text;
+	}
+
+	public static function filter_billing_heading_gettext( string $translated, string $text, string $domain ): string {
+		static $in_filter = false;
+
+		if ( $in_filter ) {
+			return $translated;
+		}
+		if ( ! in_array( $text, [ 'Billing details', 'Billing address', 'Billing Details', 'Billing Address' ], true ) ) {
+			return $translated;
+		}
+		if ( ! in_array( $domain, [ 'woocommerce', 'barberry' ], true ) ) {
+			return $translated;
+		}
+		if ( ( function_exists( 'is_admin' ) && is_admin() && ! ( function_exists( 'wp_doing_ajax' ) && wp_doing_ajax() ) )
+			|| ( function_exists( 'did_action' ) && ! did_action( 'wp' ) )
+		) {
+			return $translated;
+		}
+
+		$in_filter = true;
+		try {
+			if ( self::is_event_checkout_or_thankyou() ) {
+				return WooEvents_Helpers::t( 'Στοιχεία Συμμετέχοντα', 'Attendee details' );
+			}
+		} finally {
+			$in_filter = false;
+		}
+
+		return $translated;
+	}
+
+	private static function is_event_checkout_or_thankyou(): bool {
+		if ( function_exists( 'is_wc_endpoint_url' ) && is_wc_endpoint_url( 'order-received' ) ) {
+			$order_id = function_exists( 'get_query_var' ) ? absint( get_query_var( 'order-received' ) ) : 0;
+			if ( $order_id <= 0 ) {
+				return false;
+			}
+			$order = function_exists( 'wc_get_order' ) ? wc_get_order( $order_id ) : null;
+			return $order instanceof WC_Order && WooEvents_Helpers::is_event_order( $order );
+		}
+
+		if ( function_exists( 'is_checkout' ) && is_checkout() && ( ! function_exists( 'is_wc_endpoint_url' ) || ! is_wc_endpoint_url() ) ) {
+			return WooEvents_Cart::cart_has_event();
+		}
+
+		return false;
+	}
+
+	public static function render_cancellation_policy(): void {
+		if ( ! WooEvents_Cart::cart_has_event() ) {
+			return;
+		}
+		$policy = trim( (string) WooEvents_Settings::get( 'completed_cancellation_policy', '' ) );
+		if ( $policy === '' ) {
+			return;
+		}
+		$accent = (string) WooEvents_Settings::get( 'brand_accent_color', '#2D4A3E' );
+		echo '<div class="wooevents-cancellation-box" style="border-inline-start-color:' . esc_attr( $accent ) . ';">';
+		echo '<div class="wooevents-cancellation-title">' . esc_html( WooEvents_Helpers::t( 'Πολιτική ακύρωσης', 'Cancellation policy' ) ) . '</div>';
+		echo '<div class="wooevents-cancellation-body">' . nl2br( esc_html( $policy ) ) . '</div>';
+		echo '</div>';
+	}
+
 	public static function ensure_order_country_fallback( WC_Order $order, array $data ): void {
 		if ( ! WooEvents_Helpers::is_event_only_order( $order ) ) {
 			return;
@@ -188,7 +270,7 @@ class WooEvents_Checkout {
 
 		if ( function_exists( 'is_checkout' ) && is_checkout() ) {
 			$is_thankyou = function_exists( 'is_wc_endpoint_url' ) && is_wc_endpoint_url( 'order-received' );
-			if ( $is_thankyou || WooEvents_Cart::is_event_only_cart() ) {
+			if ( $is_thankyou || WooEvents_Cart::cart_has_event() ) {
 				$should_enqueue = true;
 			}
 		} elseif ( function_exists( 'is_wc_endpoint_url' ) && is_wc_endpoint_url( 'view-order' ) ) {

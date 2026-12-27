@@ -20,7 +20,7 @@ class WooEvents_QR {
 	];
 
 	public static function init(): void {
-		add_action( 'template_redirect', [ __CLASS__, 'handle_qr_request' ], 1 );
+		add_action( 'parse_request', [ __CLASS__, 'handle_qr_request' ], 1 );
 	}
 
 	public static function handle_qr_request(): void {
@@ -70,6 +70,12 @@ class WooEvents_QR {
 	 */
 	private static function output_png( string $code, string $sig ): void {
 		$png = self::render_png( WooEvents_Helpers::get_verify_url( $code, $sig ), 6, 4 );
+		while ( ob_get_level() > 0 ) {
+			ob_end_clean();
+		}
+		if ( function_exists( 'status_header' ) ) {
+			status_header( 200 );
+		}
 		header( 'Content-Type: image/png' );
 		header( 'X-Content-Type-Options: nosniff' );
 		header( 'Cache-Control: public, max-age=86400' );

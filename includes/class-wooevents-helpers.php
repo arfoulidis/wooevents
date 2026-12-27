@@ -574,6 +574,39 @@ class WooEvents_Helpers {
 		return strtr( $template, $vars );
 	}
 
+	/**
+	 * Deduplicates venue name and street address for display when both fields hold the same text
+	 * or one already includes the other. Keeps the raw fields untouched for merge tags.
+	 *
+	 * @return array{name:string,address:string}
+	 */
+	public static function format_location_parts( string $name, string $address ): array {
+		$name    = trim( $name );
+		$address = trim( $address );
+
+		if ( $name === '' || $address === '' ) {
+			return [ 'name' => $name, 'address' => $address ];
+		}
+
+		$normalize = static function ( string $s ): string {
+			$s = preg_replace( '/\s+/u', ' ', trim( $s ) );
+			$s = is_string( $s ) ? $s : '';
+			return function_exists( 'mb_strtolower' ) ? mb_strtolower( $s, 'UTF-8' ) : strtolower( $s );
+		};
+
+		$norm_name = $normalize( $name );
+		$norm_addr = $normalize( $address );
+
+		if ( $norm_name === $norm_addr || strpos( $norm_name, $norm_addr ) !== false ) {
+			return [ 'name' => $name, 'address' => '' ];
+		}
+		if ( strpos( $norm_addr, $norm_name ) !== false ) {
+			return [ 'name' => $address, 'address' => '' ];
+		}
+
+		return [ 'name' => $name, 'address' => $address ];
+	}
+
 	public static function build_google_calendar_url( array $details ): string {
 		if ( empty( $details['start_dt'] ) || ! $details['start_dt'] instanceof DateTimeImmutable ) {
 			return '';
@@ -584,10 +617,11 @@ class WooEvents_Helpers {
 			? $details['end_dt']->setTimezone( $utc )
 			: $start->modify( '+120 minutes' );
 
+		$loc      = self::format_location_parts( (string) ( $details['location_name'] ?? '' ), (string) ( $details['location_address'] ?? '' ) );
 		$location = trim(
-			( $details['location_name'] ?? '' )
-			. ( ! empty( $details['location_name'] ) && ! empty( $details['location_address'] ) ? ', ' : '' )
-			. ( $details['location_address'] ?? '' )
+			$loc['name']
+			. ( $loc['name'] !== '' && $loc['address'] !== '' ? ', ' : '' )
+			. $loc['address']
 		);
 
 		$desc_parts = [];
@@ -623,10 +657,11 @@ class WooEvents_Helpers {
 			? $details['end_dt']->setTimezone( $utc )
 			: $start->modify( '+120 minutes' );
 
+		$loc      = self::format_location_parts( (string) ( $details['location_name'] ?? '' ), (string) ( $details['location_address'] ?? '' ) );
 		$location = trim(
-			( $details['location_name'] ?? '' )
-			. ( ! empty( $details['location_name'] ) && ! empty( $details['location_address'] ) ? ', ' : '' )
-			. ( $details['location_address'] ?? '' )
+			$loc['name']
+			. ( $loc['name'] !== '' && $loc['address'] !== '' ? ', ' : '' )
+			. $loc['address']
 		);
 
 		$desc_parts = [];

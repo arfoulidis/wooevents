@@ -105,16 +105,19 @@ defined( 'ABSPATH' ) || exit;
 												</tr>
 												<?php endif; ?>
 
-												<?php if ( $show_location && ( $d['location_name'] !== '' || $d['location_address'] !== '' ) ) : ?>
+												<?php
+												$loc = WooEvents_Helpers::format_location_parts( (string) $d['location_name'], (string) $d['location_address'] );
+												if ( $show_location && ( $loc['name'] !== '' || $loc['address'] !== '' ) ) :
+													?>
 												<tr>
 													<td style="padding:5px 0;width:128px;color:#71717a;vertical-align:top;font-size:13px;"><?php echo esc_html( WooEvents_Helpers::t( 'Τοποθεσία', 'Location' ) ); ?></td>
 													<td style="padding:5px 0;vertical-align:top;">
-														<?php if ( $d['location_name'] !== '' ) : ?>
-															<strong style="color:#18181b;"><?php echo esc_html( $d['location_name'] ); ?></strong>
+														<?php if ( $loc['name'] !== '' ) : ?>
+															<strong style="color:#18181b;"><?php echo esc_html( $loc['name'] ); ?></strong>
 														<?php endif; ?>
-														<?php if ( $d['location_address'] !== '' ) : ?>
-															<?php echo $d['location_name'] !== '' ? '<br />' : ''; ?>
-															<span style="color:#52525b;"><?php echo esc_html( $d['location_address'] ); ?></span>
+														<?php if ( $loc['address'] !== '' ) : ?>
+															<?php echo $loc['name'] !== '' ? '<br />' : ''; ?>
+															<span style="color:#52525b;"><?php echo esc_html( $loc['address'] ); ?></span>
 														<?php endif; ?>
 														<?php if ( $d['maps_url'] !== '' ) : ?>
 															<br /><a href="<?php echo esc_url( $d['maps_url'] ); ?>" target="_blank" rel="noopener" style="color:<?php echo esc_attr( $accent ); ?>;font-weight:600;text-decoration:underline;font-size:13px;"><?php echo esc_html( WooEvents_Helpers::t( 'Οδηγίες στο Google Maps →', 'Open in Google Maps →' ) ); ?></a>
@@ -200,9 +203,14 @@ defined( 'ABSPATH' ) || exit;
 									(int) $t['product_id'],
 									(int) $t['variation_id']
 								);
+								$qr_is_embedded = false;
 								if ( ! empty( $ctx['inline_qr'] ) ) {
-									$qr_bin = WooEvents_QR::render_png( WooEvents_Helpers::get_verify_url( $t['ticket_code'], $sig ), 5, 4 );
-									$qr_src = 'data:image/png;base64,' . base64_encode( $qr_bin );
+									$qr_bin         = WooEvents_QR::render_png( WooEvents_Helpers::get_verify_url( $t['ticket_code'], $sig ), 5, 4 );
+									$qr_src         = 'data:image/png;base64,' . base64_encode( $qr_bin );
+									$qr_is_embedded = true;
+								} elseif ( ! empty( $qr_cids[ $t['ticket_code'] ] ) ) {
+									$qr_src         = 'cid:' . $qr_cids[ $t['ticket_code'] ];
+									$qr_is_embedded = true;
 								} else {
 									$qr_src = WooEvents_Helpers::get_qr_image_url( $t['ticket_code'], $sig );
 								}
@@ -235,7 +243,7 @@ defined( 'ABSPATH' ) || exit;
 											</div>
 										</td>
 										<td style="padding:14px 16px;width:162px;text-align:center;vertical-align:middle;border-left:1px dashed #e5e2d9;">
-											<img src="<?php echo ! empty( $ctx['inline_qr'] ) ? esc_attr( $qr_src ) : esc_url( $qr_src ); ?>" width="142" height="142" alt="<?php echo esc_attr( $t['ticket_code'] ); ?>" style="display:block;margin:0 auto;border:1px solid #eceae2;padding:4px;border-radius:6px;background-color:#ffffff;" />
+											<img src="<?php echo $qr_is_embedded ? esc_attr( $qr_src ) : esc_url( $qr_src ); ?>" width="142" height="142" alt="<?php echo esc_attr( $t['ticket_code'] ); ?>" style="display:block;margin:0 auto;border:1px solid #eceae2;padding:4px;border-radius:6px;background-color:#ffffff;" />
 										</td>
 									</tr>
 								</table>
@@ -296,7 +304,7 @@ defined( 'ABSPATH' ) || exit;
 					<?php if ( $cancel_policy !== '' ) : ?>
 					<tr>
 						<td style="padding:0 32px 18px;font-size:12px;line-height:1.55;color:#71717a;">
-							<strong><?php echo esc_html( WooEvents_Helpers::t( 'Πολιτική αλλαγών / ακυρώσεων:', 'Reschedule / Cancellation policy:' ) ); ?></strong>
+							<strong><?php echo esc_html( WooEvents_Helpers::t( 'Πολιτική ακύρωσης:', 'Cancellation policy:' ) ); ?></strong>
 							<?php echo nl2br( esc_html( $cancel_policy ) ); ?>
 						</td>
 					</tr>

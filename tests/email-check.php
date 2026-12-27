@@ -34,9 +34,46 @@ function wp_json_encode( $d ) { return json_encode( $d ); }
 $GLOBALS['we_test_now'] = '2026-12-23 12:00:00';
 function current_time( $type ) { return $GLOBALS['we_test_now']; }
 
-$GLOBALS['we_test_mails'] = [];
+$GLOBALS['we_test_mails']   = [];
+$GLOBALS['we_test_actions'] = [];
+function add_action( $hook, $cb, $prio = 10, $args = 1 ) {
+	$GLOBALS['we_test_actions'][ $hook ][] = $cb;
+}
+function remove_action( $hook, $cb, $prio = 10 ) {
+	if ( empty( $GLOBALS['we_test_actions'][ $hook ] ) ) {
+		return;
+	}
+	$GLOBALS['we_test_actions'][ $hook ] = array_values( array_filter(
+		$GLOBALS['we_test_actions'][ $hook ],
+		static function ( $fn ) use ( $cb ): bool { return $fn !== $cb; }
+	) );
+}
 function wp_mail( $to, $subject, $body, $headers = [], $attachments = [] ) {
-	$GLOBALS['we_test_mails'][] = [ 'to' => $to, 'subject' => $subject, 'body' => $body ];
+	$phpmailer = new class {
+		public bool $html = false;
+		public array $embedded = [];
+		public function isHTML( bool $is_html = true ): void { $this->html = $is_html; }
+		public function addEmbeddedImage( string $path, string $cid, string $name = '', string $enc = 'base64', string $type = '' ): bool {
+			$this->embedded[] = [
+				'path'    => $path,
+				'cid'     => $cid,
+				'name'    => $name,
+				'type'    => $type,
+				'exists'  => is_file( $path ),
+				'is_png'  => is_file( $path ) && substr( (string) file_get_contents( $path ), 0, 8 ) === "\x89PNG\r\n\x1a\n",
+			];
+			return true;
+		}
+	};
+	foreach ( ( $GLOBALS['we_test_actions']['phpmailer_init'] ?? [] ) as $cb ) {
+		$cb( $phpmailer );
+	}
+	$GLOBALS['we_test_mails'][] = [
+		'to'       => $to,
+		'subject'  => $subject,
+		'body'     => $body,
+		'embedded' => $phpmailer->embedded,
+	];
 	return true;
 }
 
@@ -359,9 +396,15 @@ we_assert( $cron_stats_busy['reminders_sent'] === 0 && count( $GLOBALS['we_test_
 $GLOBALS['we_test_now'] = '2026-12-23 14:15:00';
 $cron_stats_recovered = WooEvents_Emails::process_scheduled_emails();
 we_assert( $cron_stats_recovered['reminders_sent'] === 1 && count( $GLOBALS['we_test_mails'] ) === 1, 'Cron recovers stalled sending row and sends exactly 1 reminder' );
-$sent_body = $GLOBALS['we_test_mails'][0]['body'];
-we_assert( strpos( $sent_body, '&amp;amp;' ) === false, 'Sent email QR URL must not be double-escaped' );
-we_assert( preg_match( '/<img src="https:\/\/example\.com\/\?we_qr=WE-[A-Z0-9]{10}&amp;sig=[a-f0-9]{16}"/', $sent_body ) === 1, 'Sent email QR img src has single-escaped &amp;sig=' );
+$sent_mail = $GLOBALS['we_test_mails'][0];
+$sent_body = $sent_mail['body'];
+we_assert( strpos( $sent_body, '&amp;amp;' ) === false, 'Sent email must not contain double-escaped URLs' );
+we_assert( count( $sent_mail['embedded'] ) === 1, 'Sent email attaches 1 inline CID QR image' );
+$emb = $sent_mail['embedded'][0];
+we_assert( $emb['exists'] === true && $emb['is_png'] === true && $emb['type'] === 'image/png', 'Inline QR attachment is a valid PNG file during wp_mail()' );
+we_assert( ! file_exists( $emb['path'] ), 'Inline QR temp file is deleted immediately after wp_mail()' );
+we_assert( empty( $GLOBALS['we_test_actions']['phpmailer_init'] ), 'phpmailer_init hook is removed after wp_mail()' );
+we_assert( strpos( $sent_body, '<img src="cid:' . $emb['cid'] . '"' ) !== false, 'Sent email HTML references matching cid: QR image' );
 $cron_stats_again = WooEvents_Emails::process_scheduled_emails();
 we_assert( $cron_stats_again['reminders_sent'] === 0 && count( $GLOBALS['we_test_mails'] ) === 1, 'Subsequent cron skips sent reminder' );
 
@@ -417,5 +460,78 @@ $row_done = WooEvents_Tickets::get_broadcast( $bid );
 we_assert( (int) $row_done['sent_count'] === 25 && (int) $row_done['failed_count'] === 0, 'Final batch sent remaining 5 recipients' );
 we_assert( count( $GLOBALS['we_test_mails'] ) === 26, '25 participant emails + 1 admin copy sent (zero duplicates)' );
 we_assert( $row_done['status'] === 'done' && $row_done['locked_until'] === null && $row_done['payload'] === null, 'Completed broadcast marked done, unlocked, and payload wiped' );
+
+// 5. Duplicate address in settings/product renders only once in email HTML
+$GLOBALS['we_test_products'][40] = new WC_Product( 40, '01 Pilates, Breathwork & Terrarium', [
+	WooEvents_Helpers::META_IS_EVENT         => 'yes',
+	WooEvents_Helpers::META_LOCATION_NAME    => 'Κλεάνθους 15, Θεσσαλονίκη 54351',
+	WooEvents_Helpers::META_LOCATION_ADDRESS => 'Κλεάνθους 15, Θεσσαλονίκη 54351',
+] );
+$dup_preview = WooEvents_Emails::render_preview_html( 'completed', 40 );
+we_assert( substr_count( $dup_preview['html'], 'Κλεάνθους 15, Θεσσαλονίκη 54351' ) === 1, 'Identical location name and address renders only once in email' );
+
+// 6. Legacy 48h cancellation policy migrates automatically while custom policy is preserved
+$GLOBALS['we_test_options'][ WooEvents_Settings::OPTION_KEY ] = [
+	'completed_cancellation_policy' => 'Σε περίπτωση που χρειαστεί να αλλάξεις ημερομηνία ή να ακυρώσεις, παρακαλούμε ενημέρωσέ μας τουλάχιστον 48 ώρες πριν το workshop.',
+];
+WooEvents_Settings::migrate_cancellation_policy_default();
+we_assert( strpos( (string) WooEvents_Settings::get( 'completed_cancellation_policy', '' ), '5 ημέρες πριν από την εκδήλωση' ) !== false, 'Untouched 48h policy migrates to 5-day default' );
+
+WooEvents_Settings::update_subset( [
+	'completed_cancellation_policy' => 'Custom store policy.',
+] );
+WooEvents_Settings::migrate_cancellation_policy_default();
+we_assert( WooEvents_Settings::get( 'completed_cancellation_policy', '' ) === 'Custom store policy.', 'Custom cancellation policy is preserved during upgrade' );
+
+// 7. Checkout & order-received copy overrides + cancellation box (only for event orders/carts)
+require_once __DIR__ . '/../includes/class-wooevents-checkout.php';
+
+$GLOBALS['we_test_is_checkout'] = true;
+$GLOBALS['we_test_endpoint']    = '';
+$GLOBALS['we_test_order_qvar']  = 0;
+function is_admin() { return false; }
+function wp_doing_ajax() { return false; }
+function did_action( $tag ) { return $tag === 'wp' ? 1 : 0; }
+function is_checkout() { return $GLOBALS['we_test_is_checkout']; }
+function is_wc_endpoint_url( $ep = '' ) {
+	if ( $ep === '' ) { return $GLOBALS['we_test_endpoint'] !== ''; }
+	return $GLOBALS['we_test_endpoint'] === $ep;
+}
+function get_query_var( $k ) { return $k === 'order-received' ? $GLOBALS['we_test_order_qvar'] : ''; }
+function absint( $v ) { return abs( (int) $v ); }
+
+// Non-event cart keeps standard copy and no cancellation box
+$GLOBALS['we_test_cart'] = [ [ 'data' => $GLOBALS['we_test_products'][99], 'product_id' => 99, 'variation_id' => 0 ] ];
+we_assert( WooEvents_Checkout::filter_order_button_text( 'Αποστολή παραγγελίας' ) === 'Αποστολή παραγγελίας', 'Regular cart keeps Place Order text' );
+we_assert( WooEvents_Checkout::filter_billing_heading_gettext( 'Διεύθυνση χρέωσης', 'Billing details', 'woocommerce' ) === 'Διεύθυνση χρέωσης', 'Regular cart keeps Billing heading' );
+ob_start();
+WooEvents_Checkout::render_cancellation_policy();
+we_assert( ob_get_clean() === '', 'Regular cart renders no workshop cancellation policy' );
+
+// Event cart gets workshop button, attendee heading, and cancellation box
+$GLOBALS['we_test_cart'] = [ [ 'data' => $GLOBALS['we_test_products'][10], 'product_id' => 10, 'variation_id' => 0 ] ];
+we_assert( WooEvents_Checkout::filter_order_button_text( 'Αποστολή παραγγελίας' ) === 'Κλείσε τη θέση σου', 'Event cart updates Place Order button' );
+we_assert( WooEvents_Checkout::filter_billing_heading_gettext( 'Διεύθυνση χρέωσης', 'Billing details', 'woocommerce' ) === 'Στοιχεία Συμμετέχοντα', 'Event checkout updates Billing details heading' );
+we_assert( WooEvents_Checkout::filter_billing_heading_gettext( 'Διεύθυνση χρέωσης', 'Billing address', 'barberry' ) === 'Στοιχεία Συμμετέχοντα', 'Event checkout updates Barberry Billing address heading' );
+ob_start();
+WooEvents_Checkout::render_cancellation_policy();
+$cancel_html = (string) ob_get_clean();
+we_assert( strpos( $cancel_html, 'Πολιτική ακύρωσης' ) !== false && strpos( $cancel_html, 'Custom store policy.' ) !== false, 'Event checkout renders cancellation policy box' );
+
+// Order-received page: ticket order vs regular order
+$regular_order = new WC_Order( 401, 'completed', 'reg@example.com', 'Reg', 'User', [ new WC_Order_Item_Product( 4011, 99, 1 ) ] );
+$event_order   = new WC_Order( 402, 'completed', 'ev@example.com', 'Ev', 'User', [ new WC_Order_Item_Product( 4021, 10, 1 ) ] );
+$GLOBALS['we_test_orders'][401] = $regular_order;
+$GLOBALS['we_test_orders'][402] = $event_order;
+$GLOBALS['we_test_cart']        = []; // Cart is empty on thank-you page
+$GLOBALS['we_test_endpoint']    = 'order-received';
+
+$GLOBALS['we_test_order_qvar'] = 401;
+we_assert( WooEvents_Checkout::filter_thankyou_order_received_text( 'Σας ευχαριστούμε. Έχουμε λάβει την παραγγελία σας.', $regular_order ) === 'Σας ευχαριστούμε. Έχουμε λάβει την παραγγελία σας.', 'Regular order-received keeps default text' );
+we_assert( WooEvents_Checkout::filter_billing_heading_gettext( 'Διεύθυνση χρέωσης', 'Billing address', 'woocommerce' ) === 'Διεύθυνση χρέωσης', 'Regular order-received keeps Billing address heading' );
+
+$GLOBALS['we_test_order_qvar'] = 402;
+we_assert( WooEvents_Checkout::filter_thankyou_order_received_text( 'Σας ευχαριστούμε. Έχουμε λάβει την παραγγελία σας.', $event_order ) === 'Σας ευχαριστούμε. Η θέση σας είναι κρατημένη.', 'Event order-received updates thank-you text' );
+we_assert( WooEvents_Checkout::filter_billing_heading_gettext( 'Διεύθυνση χρέωσης', 'Billing address', 'woocommerce' ) === 'Στοιχεία Συμμετέχοντα', 'Event order-received updates Billing address heading' );
 
 echo "EMAIL CHECKS PASSED\n";

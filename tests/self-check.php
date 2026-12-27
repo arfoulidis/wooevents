@@ -575,4 +575,35 @@ we_assert( strtotime( '2026-12-23 18:00:00' ) - $local === 7200, 'strtotime() on
 date_default_timezone_set( $prev_tz );
 we_assert( WooEvents_Helpers::local_mysql_to_timestamp( 'not a date', $athens ) === 0, 'Invalid date returns 0' );
 
+// 17. Location deduplication (exact match, substring overlap, distinct venue + address)
+we_assert(
+	WooEvents_Helpers::format_location_parts( 'Κλεάνθους 15, Θεσσαλονίκη 54351', 'Κλεάνθους 15, Θεσσαλονίκη 54351' )
+	=== [ 'name' => 'Κλεάνθους 15, Θεσσαλονίκη 54351', 'address' => '' ],
+	'Identical Greek venue name and address deduplicated to one line'
+);
+we_assert(
+	WooEvents_Helpers::format_location_parts( 'Κλεάνθους 15', 'Κλεάνθους 15, Θεσσαλονίκη 54351' )
+	=== [ 'name' => 'Κλεάνθους 15, Θεσσαλονίκη 54351', 'address' => '' ],
+	'Shorter name contained in address keeps full address once'
+);
+we_assert(
+	WooEvents_Helpers::format_location_parts( 'Studio, Κλεάνθους 15', 'Κλεάνθους 15' )
+	=== [ 'name' => 'Studio, Κλεάνθους 15', 'address' => '' ],
+	'Address contained in venue name is not repeated'
+);
+we_assert(
+	WooEvents_Helpers::format_location_parts( 'Airplants Studio', 'Κλεάνθους 15, Θεσσαλονίκη 54351' )
+	=== [ 'name' => 'Airplants Studio', 'address' => 'Κλεάνθους 15, Θεσσαλονίκη 54351' ],
+	'Distinct venue name and address both kept'
+);
+$dup_cal = array_merge( $cal_details, [
+	'location_name'    => 'Κλεάνθους 15, Θεσσαλονίκη 54351',
+	'location_address' => 'Κλεάνθους 15, Θεσσαλονίκη 54351',
+] );
+$dup_ics = WooEvents_Helpers::build_ics_content( $dup_cal, 'WE-DUP123456' );
+we_assert( substr_count( $dup_ics, 'Κλεάνθους 15' ) === 1, 'ICS location does not duplicate identical venue/address' );
+
+// 18. Updated 5-day cancellation policy default
+we_assert( strpos( $defaults['completed_cancellation_policy'], '5 ημέρες πριν από την εκδήλωση' ) !== false, 'Default cancellation policy uses 5-day policy' );
+
 echo "ALL CHECKS PASSED\n";

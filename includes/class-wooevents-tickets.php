@@ -937,17 +937,18 @@ class WooEvents_Tickets {
 				echo '<div class="wooevents-order-meta-value">' . esc_html( $details['duration_label'] ) . '</div>';
 				echo '</div>';
 			}
-			if ( $details['location_name'] !== '' || $details['location_address'] !== '' ) {
+			$loc = WooEvents_Helpers::format_location_parts( (string) $details['location_name'], (string) $details['location_address'] );
+			if ( $loc['name'] !== '' || $loc['address'] !== '' ) {
 				echo '<div class="wooevents-order-meta-item">';
 				echo '<div class="wooevents-order-meta-label">' . esc_html( WooEvents_Helpers::t( 'Τοποθεσία', 'Location' ) ) . '</div>';
 				echo '<div class="wooevents-order-meta-value">';
-				if ( $details['location_name'] !== '' ) {
-					echo esc_html( $details['location_name'] );
+				if ( $loc['name'] !== '' ) {
+					echo esc_html( $loc['name'] );
 				}
-				if ( $details['location_address'] !== '' ) {
-					echo ( $details['location_name'] !== '' ? '<br /><span style="font-weight:400;font-size:13px;color:#52525b;">' : '' )
-						. esc_html( $details['location_address'] )
-						. ( $details['location_name'] !== '' ? '</span>' : '' );
+				if ( $loc['address'] !== '' ) {
+					echo ( $loc['name'] !== '' ? '<br /><span style="font-weight:400;font-size:13px;color:#52525b;">' : '' )
+						. esc_html( $loc['address'] )
+						. ( $loc['name'] !== '' ? '</span>' : '' );
 				}
 				echo '</div></div>';
 			}
@@ -983,6 +984,14 @@ class WooEvents_Tickets {
 				echo '<div class="wooevents-order-extra-box" style="border-inline-start-color:' . esc_attr( $accent ) . ';">';
 				echo '<strong>' . esc_html( WooEvents_Helpers::t( 'Χρήσιμες πληροφορίες:', 'Good to know:' ) ) . '</strong><br />';
 				echo nl2br( esc_html( $details['extra_info'] ) );
+				echo '</div>';
+			}
+
+			$cancel_policy = class_exists( 'WooEvents_Settings' ) ? trim( (string) WooEvents_Settings::get( 'completed_cancellation_policy', '' ) ) : '';
+			if ( $cancel_policy !== '' ) {
+				echo '<div class="wooevents-order-extra-box wooevents-order-cancel-box" style="border-inline-start-color:' . esc_attr( $accent ) . ';">';
+				echo '<strong>' . esc_html( WooEvents_Helpers::t( 'Πολιτική ακύρωσης', 'Cancellation policy' ) ) . '</strong><br />';
+				echo nl2br( esc_html( $cancel_policy ) );
 				echo '</div>';
 			}
 

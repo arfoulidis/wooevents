@@ -331,9 +331,7 @@ class WooEvents_Emails {
 			return 'skipped';
 		}
 
-		$context = self::build_order_context( $order, $tickets, false );
-		$built   = self::build_email( $type, $context );
-
+		$context     = self::build_order_context( $order, $tickets, false );
 		$attachments = [];
 		if ( $type === 'completed' && WooEvents_Settings::get_bool( 'completed_attach_ics' ) ) {
 			foreach ( $context['events'] as $ev ) {
@@ -350,7 +348,8 @@ class WooEvents_Emails {
 			}
 		}
 
-		$sent = (bool) wp_mail( $recipient, $built['subject'], $built['html'], self::mail_headers(), $attachments );
+		$built = self::build_email( $type, $context );
+		$sent  = self::send_html_mail( $recipient, $built['subject'], $built['html'], self::mail_headers(), $attachments, $built['inline_images'] );
 		self::delete_temp_files( $attachments );
 		WooEvents_Tickets::record_email_log( $order_id, $log_pid, $log_vid, $type, $recipient, $sent ? 'sent' : 'failed' );
 
@@ -366,10 +365,7 @@ class WooEvents_Emails {
 			return false;
 		}
 
-		$context = self::build_sample_context( $product_id, false );
-		$built   = self::build_email( $type, $context );
-		$subject = '[TEST] ' . $built['subject'];
-
+		$context     = self::build_sample_context( $product_id, false );
 		$attachments = [];
 		if ( $type === 'completed' && WooEvents_Settings::get_bool( 'completed_attach_ics' ) && ! empty( $context['events'][0]['details']['start_dt'] ) ) {
 			$ics_path = self::write_ics_temp_file( $context['events'][0]['details'], 'sample-preview', 'Sample Workshop Ticket' );
@@ -378,7 +374,9 @@ class WooEvents_Emails {
 			}
 		}
 
-		$sent = (bool) wp_mail( $recipient, $subject, $built['html'], self::mail_headers(), $attachments );
+		$built   = self::build_email( $type, $context );
+		$subject = '[TEST] ' . $built['subject'];
+		$sent    = self::send_html_mail( $recipient, $subject, $built['html'], self::mail_headers(), $attachments, $built['inline_images'] );
 		self::delete_temp_files( $attachments );
 		return $sent;
 	}
@@ -513,10 +511,7 @@ class WooEvents_Emails {
 			);
 		}
 
-		$built       = self::build_email( 'update', $context, $overrides );
-		$subject     = '[TEST] ' . $built['subject'];
 		$attachments = [];
-
 		if ( $overrides['include_calendar'] && ! empty( $context['events'][0]['details']['start_dt'] ) ) {
 			$ics_path = self::write_ics_temp_file( $context['events'][0]['details'], 'sample-update-preview', 'Important Update' );
 			if ( $ics_path !== '' ) {
@@ -524,7 +519,9 @@ class WooEvents_Emails {
 			}
 		}
 
-		$sent = (bool) wp_mail( $recipient_email, $subject, $built['html'], self::mail_headers(), $attachments );
+		$built   = self::build_email( 'update', $context, $overrides );
+		$subject = '[TEST] ' . $built['subject'];
+		$sent    = self::send_html_mail( $recipient_email, $subject, $built['html'], self::mail_headers(), $attachments, $built['inline_images'] );
 		self::delete_temp_files( $attachments );
 		return $sent;
 	}
@@ -662,9 +659,7 @@ class WooEvents_Emails {
 	 * @param array<int,mixed>    $orders_cache
 	 */
 	private static function send_update_to_recipient( array $rec, array $overrides, array $headers, array &$ics_cache, array &$orders_cache ): bool {
-		$context = self::build_recipient_context( $rec, false );
-		$built   = self::build_email( 'update', $context, $overrides );
-
+		$context     = self::build_recipient_context( $rec, false );
 		$attachments = [];
 		if ( $overrides['include_calendar'] ) {
 			foreach ( $context['events'] as $ev ) {
@@ -684,7 +679,8 @@ class WooEvents_Emails {
 			}
 		}
 
-		$ok = (bool) wp_mail( $rec['email'], $built['subject'], $built['html'], $headers, $attachments );
+		$built = self::build_email( 'update', $context, $overrides );
+		$ok    = self::send_html_mail( $rec['email'], $built['subject'], $built['html'], $headers, $attachments, $built['inline_images'] );
 
 		foreach ( $rec['order_ids'] as $oid ) {
 			if ( ! array_key_exists( $oid, $orders_cache ) ) {
@@ -735,7 +731,56 @@ class WooEvents_Emails {
 			(int) $fresh['recipients_total'],
 			$sample_built['subject']
 		);
-		wp_mail( $admin_email, $copy_subject, $sample_built['html'], self::mail_headers() );
+		self::send_html_mail( $admin_email, $copy_subject, $sample_built['html'], self::mail_headers(), [], $sample_built['inline_images'] );
+	}
+
+	/**
+	 * Sends an HTML email via wp_mail(), attaching any inline CID images through phpmailer_init
+	 * and cleaning up both the hook and temporary image files immediately afterward.
+	 *
+	 * @param array<int,string> $headers
+	 * @param array<int,string> $attachments
+	 * @param array<int,array{path:string,cid:string,name:string}> $inline_images
+	 */
+	private static function send_html_mail(
+		string $to,
+		string $subject,
+		string $html,
+		array $headers,
+		array $attachments = [],
+		array $inline_images = []
+	): bool {
+		$hook = null;
+		if ( ! empty( $inline_images ) && function_exists( 'add_action' ) ) {
+			$hook = static function ( $phpmailer ) use ( $inline_images ): void {
+				if ( ! is_object( $phpmailer ) || ! method_exists( $phpmailer, 'addEmbeddedImage' ) ) {
+					return;
+				}
+				if ( method_exists( $phpmailer, 'isHTML' ) ) {
+					$phpmailer->isHTML( true );
+				}
+				foreach ( $inline_images as $img ) {
+					if ( ! empty( $img['path'] ) && is_file( $img['path'] ) ) {
+						$phpmailer->addEmbeddedImage( $img['path'], $img['cid'], $img['name'], 'base64', 'image/png' );
+					}
+				}
+			};
+			add_action( 'phpmailer_init', $hook, 10, 1 );
+		}
+
+		try {
+			return (bool) wp_mail( $to, $subject, $html, $headers, $attachments );
+		} finally {
+			if ( $hook !== null && function_exists( 'remove_action' ) ) {
+				remove_action( 'phpmailer_init', $hook, 10 );
+			}
+			if ( ! empty( $inline_images ) ) {
+				$inline_paths = array_map( static function ( array $img ): string {
+					return (string) ( $img['path'] ?? '' );
+				}, $inline_images );
+				self::delete_temp_files( $inline_paths );
+			}
+		}
 	}
 
 	private static function mail_headers(): array {
@@ -780,6 +825,7 @@ class WooEvents_Emails {
 			'primary'             => $primary,
 			'tickets'             => $tickets,
 			'inline_qr'           => $inline_qr,
+			'embed_qr'            => ! $inline_qr,
 		];
 	}
 
@@ -819,6 +865,7 @@ class WooEvents_Emails {
 			'primary'             => $primary,
 			'tickets'             => $tickets,
 			'inline_qr'           => $inline_qr,
+			'embed_qr'            => ! $inline_qr,
 		];
 	}
 
@@ -967,6 +1014,7 @@ class WooEvents_Emails {
 			'primary'             => $details,
 			'tickets'             => $tickets,
 			'inline_qr'           => $inline_qr,
+			'embed_qr'            => ! $inline_qr,
 		];
 	}
 
@@ -1073,14 +1121,43 @@ class WooEvents_Emails {
 		$social_label   = trim( (string) WooEvents_Settings::get( 'contact_social_label', '' ) );
 		$social_url     = trim( (string) WooEvents_Settings::get( 'contact_social_url', '' ) );
 
+		$qr_cids       = [];
+		$inline_images = [];
+		if ( $show_qr && ! empty( $ctx['tickets'] ) && empty( $ctx['inline_qr'] ) && ! empty( $ctx['embed_qr'] ) ) {
+			foreach ( $ctx['tickets'] as $t ) {
+				$code = (string) ( $t['ticket_code'] ?? '' );
+				if ( $code === '' || isset( $qr_cids[ $code ] ) ) {
+					continue;
+				}
+				$sig = WooEvents_Helpers::sign_ticket(
+					$code,
+					(int) $t['order_id'],
+					(int) $t['product_id'],
+					(int) $t['variation_id']
+				);
+				$png  = WooEvents_QR::render_png( WooEvents_Helpers::get_verify_url( $code, $sig ), 6, 4 );
+				$path = self::write_qr_temp_file( $code, $png );
+				if ( $path !== '' ) {
+					$cid                    = 'we-qr-' . strtolower( preg_replace( '/[^A-Za-z0-9]/', '', $code ) );
+					$qr_cids[ $code ]       = $cid;
+					$inline_images[ $code ] = [
+						'path' => $path,
+						'cid'  => $cid,
+						'name' => basename( $path ),
+					];
+				}
+			}
+		}
+
 		$html = self::render_template(
 			'email',
-			compact( 'accent', 'badge', 'cancel_policy', 'contact_email', 'contact_phone', 'ctx', 'footer_note', 'heading', 'intro', 'lang', 'logo_url', 'show_calendar', 'show_contact', 'show_event_card', 'show_location', 'show_order_summary', 'show_qr', 'show_what_to_bring', 'site_name', 'social_label', 'social_url', 'subject', 'top_bar', 'type', 'vars', 'what_to_bring_text', 'what_to_bring_title' )
+			compact( 'accent', 'badge', 'cancel_policy', 'contact_email', 'contact_phone', 'ctx', 'footer_note', 'heading', 'intro', 'lang', 'logo_url', 'qr_cids', 'show_calendar', 'show_contact', 'show_event_card', 'show_location', 'show_order_summary', 'show_qr', 'show_what_to_bring', 'site_name', 'social_label', 'social_url', 'subject', 'top_bar', 'type', 'vars', 'what_to_bring_text', 'what_to_bring_title' )
 		);
 
 		return [
-			'subject' => $subject,
-			'html'    => $html,
+			'subject'       => $subject,
+			'html'          => $html,
+			'inline_images' => array_values( $inline_images ),
 		];
 	}
 
@@ -1092,6 +1169,32 @@ class WooEvents_Emails {
 		ob_start();
 		include WOOEVENTS_DIR . 'includes/templates/' . $name . '.php';
 		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Writes a QR PNG to a private temp file for inline MIME (cid:) embedding.
+	 * The caller deletes it right after wp_mail().
+	 *
+	 * @return string File path, or '' on failure.
+	 */
+	private static function write_qr_temp_file( string $ticket_code, string $png ): string {
+		if ( $png === '' ) {
+			return '';
+		}
+		$base = function_exists( 'get_temp_dir' ) ? get_temp_dir() : sys_get_temp_dir();
+		$dir  = rtrim( $base, '/\\' ) . '/wooevents-qr-' . bin2hex( random_bytes( 8 ) );
+		$ok   = function_exists( 'wp_mkdir_p' ) ? wp_mkdir_p( $dir ) : @mkdir( $dir, 0700, true );
+		if ( ! $ok ) {
+			return '';
+		}
+		$safe = preg_replace( '/[^A-Za-z0-9\-_]/', '', $ticket_code );
+		$name = 'ticket-' . ( $safe !== '' ? $safe : 'qr' ) . '.png';
+		$path = $dir . '/' . ( function_exists( 'sanitize_file_name' ) ? sanitize_file_name( $name ) : $name );
+		if ( @file_put_contents( $path, $png ) === false ) {
+			@rmdir( $dir );
+			return '';
+		}
+		return $path;
 	}
 
 	/**
