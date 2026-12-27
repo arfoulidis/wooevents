@@ -15,9 +15,9 @@ class WooEvents_Checkout {
 		add_action( 'woocommerce_checkout_create_order', [ __CLASS__, 'ensure_order_country_fallback' ], 20, 2 );
 
 		// Workshop checkout & order-received copy and cancellation policy
-		add_filter( 'woocommerce_order_button_text', [ __CLASS__, 'filter_order_button_text' ], 99 );
-		add_filter( 'woocommerce_thankyou_order_received_text', [ __CLASS__, 'filter_thankyou_order_received_text' ], 99, 2 );
-		add_filter( 'gettext', [ __CLASS__, 'filter_billing_heading_gettext' ], 20, 3 );
+		add_filter( 'woocommerce_order_button_text', [ __CLASS__, 'filter_order_button_text' ], 999 );
+		add_filter( 'woocommerce_thankyou_order_received_text', [ __CLASS__, 'filter_thankyou_order_received_text' ], 999, 2 );
+		add_filter( 'gettext', [ __CLASS__, 'filter_checkout_gettext' ], 999, 3 );
 		add_action( 'woocommerce_review_order_before_submit', [ __CLASS__, 'render_cancellation_policy' ], 15 );
 
 		// Payment gateway restrictions & Admin Test Mode
@@ -134,24 +134,34 @@ class WooEvents_Checkout {
 	}
 
 	public static function filter_thankyou_order_received_text( string $text, $order = null ): string {
+		if ( is_numeric( $order ) && function_exists( 'wc_get_order' ) ) {
+			$order = wc_get_order( (int) $order );
+		}
+		if ( ! $order instanceof WC_Order ) {
+			$order = self::resolve_order_received_order();
+		}
 		if ( $order instanceof WC_Order && WooEvents_Helpers::is_event_order( $order ) ) {
 			return WooEvents_Helpers::t( 'Σας ευχαριστούμε. Η θέση σας είναι κρατημένη.', 'Thank you. Your spot is reserved.' );
 		}
 		return $text;
 	}
 
-	public static function filter_billing_heading_gettext( string $translated, string $text, string $domain ): string {
+	public static function filter_checkout_gettext( string $translated, string $text, string $domain ): string {
 		static $in_filter = false;
 
 		if ( $in_filter ) {
 			return $translated;
 		}
-		if ( ! in_array( $text, [ 'Billing details', 'Billing address', 'Billing Details', 'Billing Address' ], true ) ) {
+
+		$is_thankyou_text = ( $text === 'Thank you. Your order has been received.' )
+			|| ( $translated === 'Σας ευχαριστούμε. Έχουμε λάβει την παραγγελία σας.' );
+		$is_billing_heading = ! $is_thankyou_text
+			&& in_array( $text, [ 'Billing details', 'Billing address', 'Billing Details', 'Billing Address' ], true );
+
+		if ( ! $is_thankyou_text && ! $is_billing_heading ) {
 			return $translated;
 		}
-		if ( ! in_array( $domain, [ 'woocommerce', 'barberry' ], true ) ) {
-			return $translated;
-		}
+
 		if ( ( function_exists( 'is_admin' ) && is_admin() && ! ( function_exists( 'wp_doing_ajax' ) && wp_doing_ajax() ) )
 			|| ( function_exists( 'did_action' ) && ! did_action( 'wp' ) )
 		) {
@@ -160,6 +170,13 @@ class WooEvents_Checkout {
 
 		$in_filter = true;
 		try {
+			if ( $is_thankyou_text ) {
+				if ( self::is_event_order_received() ) {
+					return WooEvents_Helpers::t( 'Σας ευχαριστούμε. Η θέση σας είναι κρατημένη.', 'Thank you. Your spot is reserved.' );
+				}
+				return $translated;
+			}
+
 			if ( self::is_event_checkout_or_thankyou() ) {
 				return WooEvents_Helpers::t( 'Στοιχεία Συμμετέχοντα', 'Attendee details' );
 			}
@@ -170,14 +187,44 @@ class WooEvents_Checkout {
 		return $translated;
 	}
 
+	private static function resolve_order_received_order(): ?WC_Order {
+		$order_id = 0;
+		if ( function_exists( 'get_query_var' ) ) {
+			$order_id = absint( get_query_var( 'order-received' ) );
+		}
+		if ( $order_id <= 0 ) {
+			global $wp;
+			if ( is_object( $wp ) && isset( $wp->query_vars['order-received'] ) ) {
+				$order_id = absint( $wp->query_vars['order-received'] );
+			}
+		}
+		if ( $order_id <= 0 && isset( $_GET['order-received'] ) ) {
+			$raw_id   = function_exists( 'wp_unslash' ) ? wp_unslash( $_GET['order-received'] ) : $_GET['order-received'];
+			$order_id = absint( $raw_id );
+		}
+		if ( $order_id <= 0 && isset( $_GET['key'] ) && function_exists( 'wc_get_order_id_by_order_key' ) ) {
+			$raw_key  = function_exists( 'wp_unslash' ) ? wp_unslash( $_GET['key'] ) : $_GET['key'];
+			$key      = function_exists( 'sanitize_text_field' ) ? sanitize_text_field( (string) $raw_key ) : (string) $raw_key;
+			$order_id = absint( wc_get_order_id_by_order_key( $key ) );
+		}
+		if ( $order_id <= 0 || ! function_exists( 'wc_get_order' ) ) {
+			return null;
+		}
+		$order = wc_get_order( $order_id );
+		return $order instanceof WC_Order ? $order : null;
+	}
+
+	private static function is_event_order_received(): bool {
+		if ( ! function_exists( 'is_wc_endpoint_url' ) || ! is_wc_endpoint_url( 'order-received' ) ) {
+			return false;
+		}
+		$order = self::resolve_order_received_order();
+		return $order instanceof WC_Order && WooEvents_Helpers::is_event_order( $order );
+	}
+
 	private static function is_event_checkout_or_thankyou(): bool {
 		if ( function_exists( 'is_wc_endpoint_url' ) && is_wc_endpoint_url( 'order-received' ) ) {
-			$order_id = function_exists( 'get_query_var' ) ? absint( get_query_var( 'order-received' ) ) : 0;
-			if ( $order_id <= 0 ) {
-				return false;
-			}
-			$order = function_exists( 'wc_get_order' ) ? wc_get_order( $order_id ) : null;
-			return $order instanceof WC_Order && WooEvents_Helpers::is_event_order( $order );
+			return self::is_event_order_received();
 		}
 
 		if ( function_exists( 'is_checkout' ) && is_checkout() && ( ! function_exists( 'is_wc_endpoint_url' ) || ! is_wc_endpoint_url() ) ) {

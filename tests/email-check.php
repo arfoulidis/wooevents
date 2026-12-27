@@ -470,12 +470,17 @@ $GLOBALS['we_test_products'][40] = new WC_Product( 40, '01 Pilates, Breathwork &
 $dup_preview = WooEvents_Emails::render_preview_html( 'completed', 40 );
 we_assert( substr_count( $dup_preview['html'], 'Κλεάνθους 15, Θεσσαλονίκη 54351' ) === 1, 'Identical location name and address renders only once in email' );
 
-// 6. Legacy 48h cancellation policy migrates automatically while custom policy is preserved
+// 6. Legacy 48h cancellation policy migrates automatically on first read (even on frontend without admin_init), while custom policy is preserved
 $GLOBALS['we_test_options'][ WooEvents_Settings::OPTION_KEY ] = [
 	'completed_cancellation_policy' => 'Σε περίπτωση που χρειαστεί να αλλάξεις ημερομηνία ή να ακυρώσεις, παρακαλούμε ενημέρωσέ μας τουλάχιστον 48 ώρες πριν το workshop.',
 ];
-WooEvents_Settings::migrate_cancellation_policy_default();
-we_assert( strpos( (string) WooEvents_Settings::get( 'completed_cancellation_policy', '' ), '5 ημέρες πριν από την εκδήλωση' ) !== false, 'Untouched 48h policy migrates to 5-day default' );
+$ref_cache = new ReflectionProperty( 'WooEvents_Settings', 'cache' );
+if ( PHP_VERSION_ID < 80100 ) {
+	$ref_cache->setAccessible( true );
+}
+$ref_cache->setValue( null, null );
+we_assert( strpos( (string) WooEvents_Settings::get( 'completed_cancellation_policy', '' ), '5 ημέρες πριν από την εκδήλωση' ) !== false, 'Untouched 48h policy migrates to 5-day default on first read' );
+we_assert( strpos( (string) $GLOBALS['we_test_options'][ WooEvents_Settings::OPTION_KEY ]['completed_cancellation_policy'], '5 ημέρες πριν από την εκδήλωση' ) !== false, 'Migrated 5-day policy persisted to wp_options' );
 
 WooEvents_Settings::update_subset( [
 	'completed_cancellation_policy' => 'Custom store policy.',
@@ -503,7 +508,7 @@ function absint( $v ) { return abs( (int) $v ); }
 // Non-event cart keeps standard copy and no cancellation box
 $GLOBALS['we_test_cart'] = [ [ 'data' => $GLOBALS['we_test_products'][99], 'product_id' => 99, 'variation_id' => 0 ] ];
 we_assert( WooEvents_Checkout::filter_order_button_text( 'Αποστολή παραγγελίας' ) === 'Αποστολή παραγγελίας', 'Regular cart keeps Place Order text' );
-we_assert( WooEvents_Checkout::filter_billing_heading_gettext( 'Διεύθυνση χρέωσης', 'Billing details', 'woocommerce' ) === 'Διεύθυνση χρέωσης', 'Regular cart keeps Billing heading' );
+we_assert( WooEvents_Checkout::filter_checkout_gettext( 'Διεύθυνση χρέωσης', 'Billing details', 'woocommerce' ) === 'Διεύθυνση χρέωσης', 'Regular cart keeps Billing heading' );
 ob_start();
 WooEvents_Checkout::render_cancellation_policy();
 we_assert( ob_get_clean() === '', 'Regular cart renders no workshop cancellation policy' );
@@ -511,8 +516,8 @@ we_assert( ob_get_clean() === '', 'Regular cart renders no workshop cancellation
 // Event cart gets workshop button, attendee heading, and cancellation box
 $GLOBALS['we_test_cart'] = [ [ 'data' => $GLOBALS['we_test_products'][10], 'product_id' => 10, 'variation_id' => 0 ] ];
 we_assert( WooEvents_Checkout::filter_order_button_text( 'Αποστολή παραγγελίας' ) === 'Κλείσε τη θέση σου', 'Event cart updates Place Order button' );
-we_assert( WooEvents_Checkout::filter_billing_heading_gettext( 'Διεύθυνση χρέωσης', 'Billing details', 'woocommerce' ) === 'Στοιχεία Συμμετέχοντα', 'Event checkout updates Billing details heading' );
-we_assert( WooEvents_Checkout::filter_billing_heading_gettext( 'Διεύθυνση χρέωσης', 'Billing address', 'barberry' ) === 'Στοιχεία Συμμετέχοντα', 'Event checkout updates Barberry Billing address heading' );
+we_assert( WooEvents_Checkout::filter_checkout_gettext( 'Διεύθυνση χρέωσης', 'Billing details', 'woocommerce' ) === 'Στοιχεία Συμμετέχοντα', 'Event checkout updates Billing details heading' );
+we_assert( WooEvents_Checkout::filter_checkout_gettext( 'Διεύθυνση χρέωσης', 'Billing address', 'barberry' ) === 'Στοιχεία Συμμετέχοντα', 'Event checkout updates Barberry Billing address heading' );
 ob_start();
 WooEvents_Checkout::render_cancellation_policy();
 $cancel_html = (string) ob_get_clean();
@@ -528,10 +533,13 @@ $GLOBALS['we_test_endpoint']    = 'order-received';
 
 $GLOBALS['we_test_order_qvar'] = 401;
 we_assert( WooEvents_Checkout::filter_thankyou_order_received_text( 'Σας ευχαριστούμε. Έχουμε λάβει την παραγγελία σας.', $regular_order ) === 'Σας ευχαριστούμε. Έχουμε λάβει την παραγγελία σας.', 'Regular order-received keeps default text' );
-we_assert( WooEvents_Checkout::filter_billing_heading_gettext( 'Διεύθυνση χρέωσης', 'Billing address', 'woocommerce' ) === 'Διεύθυνση χρέωσης', 'Regular order-received keeps Billing address heading' );
+we_assert( WooEvents_Checkout::filter_checkout_gettext( 'Σας ευχαριστούμε. Έχουμε λάβει την παραγγελία σας.', 'Thank you. Your order has been received.', 'woocommerce' ) === 'Σας ευχαριστούμε. Έχουμε λάβει την παραγγελία σας.', 'Regular order-received keeps gettext thank-you text' );
+we_assert( WooEvents_Checkout::filter_checkout_gettext( 'Διεύθυνση χρέωσης', 'Billing address', 'woocommerce' ) === 'Διεύθυνση χρέωσης', 'Regular order-received keeps Billing address heading' );
 
 $GLOBALS['we_test_order_qvar'] = 402;
 we_assert( WooEvents_Checkout::filter_thankyou_order_received_text( 'Σας ευχαριστούμε. Έχουμε λάβει την παραγγελία σας.', $event_order ) === 'Σας ευχαριστούμε. Η θέση σας είναι κρατημένη.', 'Event order-received updates thank-you text' );
-we_assert( WooEvents_Checkout::filter_billing_heading_gettext( 'Διεύθυνση χρέωσης', 'Billing address', 'woocommerce' ) === 'Στοιχεία Συμμετέχοντα', 'Event order-received updates Billing address heading' );
+we_assert( WooEvents_Checkout::filter_thankyou_order_received_text( 'Σας ευχαριστούμε. Έχουμε λάβει την παραγγελία σας.', null ) === 'Σας ευχαριστούμε. Η θέση σας είναι κρατημένη.', 'Event order-received updates thank-you text even when theme passes null $order' );
+we_assert( WooEvents_Checkout::filter_checkout_gettext( 'Σας ευχαριστούμε. Έχουμε λάβει την παραγγελία σας.', 'Thank you. Your order has been received.', 'barberry' ) === 'Σας ευχαριστούμε. Η θέση σας είναι κρατημένη.', 'Event order-received updates direct gettext thank-you text in custom themes' );
+we_assert( WooEvents_Checkout::filter_checkout_gettext( 'Διεύθυνση χρέωσης', 'Billing address', 'woocommerce' ) === 'Στοιχεία Συμμετέχοντα', 'Event order-received updates Billing address heading' );
 
 echo "EMAIL CHECKS PASSED\n";

@@ -5,8 +5,10 @@ defined( 'ABSPATH' ) || exit;
 class WooEvents_Settings {
 	const OPTION_KEY = 'wooevents_settings';
 
-	private const LEGACY_CANCELLATION_POLICY_EL = 'Σε περίπτωση που χρειαστεί να αλλάξεις ημερομηνία ή να ακυρώσεις, παρακαλούμε ενημέρωσέ μας τουλάχιστον 48 ώρες πριν το workshop.';
-	private const LEGACY_CANCELLATION_POLICY_EN = 'If you need to reschedule or cancel, please let us know at least 48 hours before the workshop.';
+	private const LEGACY_CANCELLATION_POLICY_EL  = 'Σε περίπτωση που χρειαστεί να αλλάξεις ημερομηνία ή να ακυρώσεις, παρακαλούμε ενημέρωσέ μας τουλάχιστον 48 ώρες πριν το workshop.';
+	private const LEGACY_CANCELLATION_POLICY_EN  = 'If you need to reschedule or cancel, please let us know at least 48 hours before the workshop.';
+	private const DEFAULT_CANCELLATION_POLICY_EL = 'Μπορείς να ακυρώσεις τη συμμετοχή σου έως και 5 ημέρες πριν από την εκδήλωση. Μετά την προθεσμία αυτή, το αντίτιμο του εισιτηρίου δεν επιστρέφεται. Αν η εκδήλωση αναβληθεί, μπορείς να επιλέξεις νέα ημερομηνία ή να ζητήσεις επιστροφή χρημάτων.';
+	private const DEFAULT_CANCELLATION_POLICY_EN = 'You can cancel your participation up to 5 days before the event. After this deadline, the ticket fee is non-refundable. If the event is postponed, you can choose a new date or request a refund.';
 
 	/** @var array|null */
 	private static $cache = null;
@@ -63,8 +65,8 @@ class WooEvents_Settings {
 				'All workshop materials are provided — just bring yourself and good energy! Please arrive 10 minutes before the start time.'
 			),
 			'completed_cancellation_policy' => WooEvents_Helpers::t(
-				'Μπορείς να ακυρώσεις τη συμμετοχή σου έως και 5 ημέρες πριν από την εκδήλωση. Μετά την προθεσμία αυτή, το αντίτιμο του εισιτηρίου δεν επιστρέφεται. Αν η εκδήλωση αναβληθεί, μπορείς να επιλέξεις νέα ημερομηνία ή να ζητήσεις επιστροφή χρημάτων.',
-				'You can cancel your participation up to 5 days before the event. After this deadline, the ticket fee is non-refundable. If the event is postponed, you can choose a new date or request a refund.'
+				self::DEFAULT_CANCELLATION_POLICY_EL,
+				self::DEFAULT_CANCELLATION_POLICY_EN
 			),
 			'completed_footer_note'         => WooEvents_Helpers::t(
 				'Έχεις κάποια απορία; Απάντησε σε αυτό το email ή επικοινώνησε μαζί μας — θα χαρούμε να βοηθήσουμε!',
@@ -138,6 +140,7 @@ class WooEvents_Settings {
 		if ( ! is_array( $saved ) ) {
 			$saved = [];
 		}
+		$saved       = self::upgrade_legacy_cancellation_policy( $saved );
 		self::$cache = array_merge( $defaults, $saved );
 		return self::$cache;
 	}
@@ -182,24 +185,30 @@ class WooEvents_Settings {
 	}
 
 	/**
-	 * Replaces the old 48-hour built-in cancellation policy in saved options during plugin upgrades,
+	 * Replaces the old 48-hour built-in cancellation policy in saved options on first read or upgrade,
 	 * leaving any store-customized policy untouched.
 	 */
 	public static function migrate_cancellation_policy_default(): void {
-		if ( ! function_exists( 'get_option' ) || ! function_exists( 'update_option' ) ) {
-			return;
-		}
-		$saved = get_option( self::OPTION_KEY, [] );
-		if ( ! is_array( $saved ) || ! array_key_exists( 'completed_cancellation_policy', $saved ) ) {
-			return;
+		self::$cache = null;
+		self::all();
+	}
+
+	private static function upgrade_legacy_cancellation_policy( array $saved ): array {
+		if ( ! array_key_exists( 'completed_cancellation_policy', $saved ) ) {
+			return $saved;
 		}
 		$current = trim( (string) $saved['completed_cancellation_policy'] );
-		if ( $current === self::LEGACY_CANCELLATION_POLICY_EL || $current === self::LEGACY_CANCELLATION_POLICY_EN ) {
-			$defaults                               = self::defaults();
-			$saved['completed_cancellation_policy'] = $defaults['completed_cancellation_policy'];
-			update_option( self::OPTION_KEY, $saved, false );
-			self::$cache = null;
+		if ( $current === self::LEGACY_CANCELLATION_POLICY_EL ) {
+			$saved['completed_cancellation_policy'] = self::DEFAULT_CANCELLATION_POLICY_EL;
+		} elseif ( $current === self::LEGACY_CANCELLATION_POLICY_EN ) {
+			$saved['completed_cancellation_policy'] = self::DEFAULT_CANCELLATION_POLICY_EN;
+		} else {
+			return $saved;
 		}
+		if ( function_exists( 'update_option' ) ) {
+			update_option( self::OPTION_KEY, $saved, false );
+		}
+		return $saved;
 	}
 
 	public static function sanitize_general_settings( array $input ): array {
