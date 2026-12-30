@@ -73,6 +73,7 @@ class WooEvents_Admin_Emails {
 			'completed' => WooEvents_Helpers::t( 'Ολοκλήρωση / Εισιτήριο QR', 'Order Completed / QR Ticket' ),
 			'reminder'  => WooEvents_Helpers::t( 'Υπενθύμιση (1 μέρα πριν)', 'Reminder (1 day before)' ),
 			'review'    => WooEvents_Helpers::t( 'Αξιολόγηση (24 ώρες μετά)', 'Review (24h after)' ),
+			'cancelled' => WooEvents_Helpers::t( 'Ακύρωση Παραγγελίας', 'Order Cancelled' ),
 		];
 
 		WooEvents_Admin::render_preview_shell(
@@ -184,8 +185,8 @@ class WooEvents_Admin_Emails {
 			<h2><?php echo esc_html( WooEvents_Helpers::t( 'Προεπισκόπηση & Δοκιμαστική Αποστολή Email', 'Preview & Send Test Email' ) ); ?></h2>
 			<p class="description" style="margin-bottom:12px;">
 				<?php echo esc_html( WooEvents_Helpers::t(
-					'Δες πώς φαίνονται τα 3 emails στον browser (με πραγματικό QR) ή στείλε ένα δοκιμαστικό email στο inbox σου. Αποθήκευσε πρώτα τυχόν αλλαγές παρακάτω.',
-					'Preview all 3 emails in your browser (with a real QR code) or send a test email to your inbox. Save changes below first.'
+					'Δες πώς φαίνονται τα 4 emails στον browser (με πραγματικό QR) ή στείλε ένα δοκιμαστικό email στο inbox σου. Αποθήκευσε πρώτα τυχόν αλλαγές παρακάτω.',
+					'Preview all 4 emails in your browser (with a real QR code) or send a test email to your inbox. Save changes below first.'
 				) ); ?>
 			</p>
 
@@ -199,6 +200,9 @@ class WooEvents_Admin_Emails {
 				<a href="<?php echo esc_url( add_query_arg( 'type', 'review', $preview_base ) ); ?>" target="_blank" rel="noopener" class="button button-secondary">
 					<?php echo esc_html( WooEvents_Helpers::t( 'Προεπισκόπηση: Αξιολόγηση (24 ώρες μετά)', 'Preview: Review (24h after)' ) ); ?>
 				</a>
+				<a href="<?php echo esc_url( add_query_arg( 'type', 'cancelled', $preview_base ) ); ?>" target="_blank" rel="noopener" class="button button-secondary">
+					<?php echo esc_html( WooEvents_Helpers::t( 'Προεπισκόπηση: Ακύρωση Παραγγελίας', 'Preview: Order Cancelled' ) ); ?>
+				</a>
 			</div>
 
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -208,6 +212,7 @@ class WooEvents_Admin_Emails {
 					<option value="completed"><?php echo esc_html( WooEvents_Helpers::t( '1. Ολοκλήρωση Παραγγελίας (Εισιτήριο & QR)', '1. Order Completed (Ticket & QR)' ) ); ?></option>
 					<option value="reminder"><?php echo esc_html( WooEvents_Helpers::t( '2. Υπενθύμιση (1 μέρα πριν)', '2. Reminder (1 day before)' ) ); ?></option>
 					<option value="review"><?php echo esc_html( WooEvents_Helpers::t( '3. Αξιολόγηση (24 ώρες μετά)', '3. Review (24h after)' ) ); ?></option>
+					<option value="cancelled"><?php echo esc_html( WooEvents_Helpers::t( '4. Ακύρωση Παραγγελίας (Επανάκτηση Κράτησης)', '4. Order Cancelled (Rebook Recovery)' ) ); ?></option>
 				</select>
 				<?php if ( ! empty( $events ) ) : ?>
 					<select name="product_id" aria-label="<?php echo esc_attr( WooEvents_Helpers::t( 'Επιλογή workshop', 'Select workshop' ) ); ?>">
@@ -434,6 +439,52 @@ class WooEvents_Admin_Emails {
 					<tr>
 						<th scope="row"><label for="we_rev_extra"><?php echo esc_html( WooEvents_Helpers::t( 'Έξτρα Σημείωση (κάτω από το κουμπί)', 'Extra Note (below button)' ) ); ?></label></th>
 						<td><textarea id="we_rev_extra" name="review_extra_note" rows="2" class="large-text wooevents-merge-target"><?php echo esc_textarea( $s['review_extra_note'] ); ?></textarea></td>
+					</tr>
+				</table>
+			</div>
+
+			<!-- 4. Automated Cancelled Order Recovery Email -->
+			<div class="wooevents-card">
+				<h2><?php echo esc_html( WooEvents_Helpers::t( '4. Email Ακύρωσης Παραγγελίας Workshop (Επανάκτηση Κράτησης)', '4. Workshop Order Cancelled Email (Rebook Recovery)' ) ); ?></h2>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><?php echo esc_html( WooEvents_Helpers::t( 'Ενεργοποίηση Email Ακύρωσης', 'Enable Cancelled Order Email' ) ); ?></th>
+						<td>
+							<label class="wooevents-inline-check">
+								<input type="checkbox" name="cancelled_enabled" value="1" <?php checked( $s['cancelled_enabled'], 'yes' ); ?> />
+								<span><?php echo esc_html( WooEvents_Helpers::t(
+									'Αυτόματη αποστολή αυτού του email στον πελάτη όταν μια παραγγελία workshop ακυρώνεται (π.χ. μη ολοκληρωμένη πληρωμή), με κουμπί επιστροφής στη σελίδα του workshop.',
+									'Automatically email the customer when a workshop order is cancelled (e.g. incomplete payment), with a button back to the workshop page.'
+								) ); ?></span>
+							</label>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="we_canc_subj"><?php echo esc_html( WooEvents_Helpers::t( 'Θέμα (Subject)', 'Subject' ) ); ?></label></th>
+						<td><input type="text" id="we_canc_subj" name="cancelled_subject" value="<?php echo esc_attr( $s['cancelled_subject'] ); ?>" class="large-text wooevents-merge-target" /></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="we_canc_badge"><?php echo esc_html( WooEvents_Helpers::t( 'Ετικέτα Κορυφής (Badge)', 'Top Badge Label' ) ); ?></label></th>
+						<td><input type="text" id="we_canc_badge" name="cancelled_badge" value="<?php echo esc_attr( $s['cancelled_badge'] ); ?>" class="regular-text wooevents-merge-target" /></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="we_canc_head"><?php echo esc_html( WooEvents_Helpers::t( 'Κεντρικός Τίτλος (Heading)', 'Heading' ) ); ?></label></th>
+						<td><input type="text" id="we_canc_head" name="cancelled_heading" value="<?php echo esc_attr( $s['cancelled_heading'] ); ?>" class="large-text wooevents-merge-target" /></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="we_canc_body"><?php echo esc_html( WooEvents_Helpers::t( 'Κείμενο Μηνύματος', 'Message Body' ) ); ?></label></th>
+						<td><textarea id="we_canc_body" name="cancelled_body" rows="6" class="large-text wooevents-merge-target"><?php echo esc_textarea( $s['cancelled_body'] ); ?></textarea></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="we_canc_btn"><?php echo esc_html( WooEvents_Helpers::t( 'Κείμενο Κουμπιού Κράτησης', 'Rebook Button Label' ) ); ?></label></th>
+						<td>
+							<input type="text" id="we_canc_btn" name="cancelled_button_text" value="<?php echo esc_attr( $s['cancelled_button_text'] ); ?>" class="regular-text" />
+							<p class="description"><?php echo esc_html( WooEvents_Helpers::t( 'Οδηγεί αυτόματα πίσω στη σελίδα του workshop που προσπάθησε να κλείσει ο πελάτης.', 'Links automatically back to the workshop page the customer tried to book.' ) ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="we_canc_extra"><?php echo esc_html( WooEvents_Helpers::t( 'Υπογραφή / Έξτρα Σημείωση (κάτω από το κουμπί)', 'Sign-off / Extra Note (below button)' ) ); ?></label></th>
+						<td><textarea id="we_canc_extra" name="cancelled_extra_note" rows="4" class="large-text wooevents-merge-target"><?php echo esc_textarea( $s['cancelled_extra_note'] ); ?></textarea></td>
 					</tr>
 				</table>
 			</div>

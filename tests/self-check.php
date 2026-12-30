@@ -388,7 +388,16 @@ we_assert( $defaults['test_mode'] === 'no', 'Test mode defaults to off' );
 we_assert( $defaults['custom_completed_email'] === 'yes', 'Custom completed email defaults to yes' );
 we_assert( $defaults['reminder_enabled'] === 'yes' && (int) $defaults['reminder_hours_before'] === 24, 'Reminder defaults to 24h before' );
 we_assert( $defaults['review_enabled'] === 'yes' && (int) $defaults['review_hours_after'] === 24, 'Review email defaults to 24h after' );
+we_assert( $defaults['cancelled_enabled'] === 'yes', 'Cancelled order recovery email defaults to enabled' );
+we_assert( strpos( $defaults['cancelled_subject'], 'Η θέση σου στο workshop σε περιμένει' ) !== false, 'Greek cancelled subject uses requested phrasing' );
 we_assert( strpos( $defaults['reminder_subject'], 'Αύριο δημιουργούμε μαζί' ) !== false, 'Greek reminder subject uses requested phrasing' );
+
+$san_email = WooEvents_Settings::sanitize_email_settings( [
+	'cancelled_enabled'     => '1',
+	'cancelled_subject'     => "Test Cancelled\nInjected",
+	'cancelled_button_text' => 'Κλείσε ξανά',
+] );
+we_assert( $san_email['cancelled_enabled'] === 'yes' && strpos( $san_email['cancelled_subject'], "\n" ) === false, 'Cancelled email settings sanitized cleanly' );
 
 $san_gen = WooEvents_Settings::sanitize_general_settings( [
 	'simplify_checkout'  => '1',
@@ -437,6 +446,15 @@ we_assert( array_keys( $simple['billing'] ) === [ 'billing_first_name', 'billing
 we_assert( $simple['billing']['billing_phone']['required'] === true, 'Phone forced required on simplified checkout' );
 we_assert( $simple['billing']['billing_email']['autocomplete'] === 'email', 'Email autocomplete attribute set' );
 we_assert( $simple['shipping'] === [] && $simple['order'] === [], 'Shipping and order notes removed' );
+
+// 8b. Billing country fallback resolver for simplified checkout (WC 11.3+ requires valid allowed billing_country)
+$allowed_gr_cy = [ 'GR' => 'Greece', 'CY' => 'Cyprus' ];
+we_assert( WooEvents_Helpers::resolve_fallback_billing_country( '', 'GR', $allowed_gr_cy ) === 'GR', 'Empty billing country falls back to store base country' );
+we_assert( WooEvents_Helpers::resolve_fallback_billing_country( 'cy', 'GR', $allowed_gr_cy ) === 'CY', 'Valid allowed billing country is preserved and normalized' );
+we_assert( WooEvents_Helpers::resolve_fallback_billing_country( 'US', 'GR', $allowed_gr_cy ) === 'GR', 'Disallowed billing country falls back to allowed base country' );
+we_assert( WooEvents_Helpers::resolve_fallback_billing_country( 'XX', 'GR', $allowed_gr_cy ) === 'GR', 'Invalid country code falls back to allowed base country' );
+we_assert( WooEvents_Helpers::resolve_fallback_billing_country( '', 'US', $allowed_gr_cy ) === 'GR', 'Disallowed base country falls back to first allowed country' );
+we_assert( WooEvents_Helpers::resolve_fallback_billing_country( '', 'GR', [] ) === 'GR', 'Empty allowed countries list still falls back to base country' );
 
 // 9. Payment gateway filtering (BACS disabled + Admin-only Test Mode)
 $all_gws = [ 'bacs' => 'Bank', 'viva' => 'Viva', 'cod' => 'COD', 'wooevents_test' => 'Test' ];

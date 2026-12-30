@@ -9,6 +9,8 @@ class WooEvents_Cart {
 		add_action( 'woocommerce_checkout_process', [ __CLASS__, 'validate_checkout_cart' ], 20 );
 		add_action( 'woocommerce_store_api_cart_errors', [ __CLASS__, 'validate_store_api_cart' ], 20, 2 );
 		add_action( 'template_redirect', [ __CLASS__, 'handle_clear_cart_action' ], 5 );
+		add_action( 'woocommerce_before_add_to_cart_form', [ __CLASS__, 'render_product_cart_conflict_notice' ], 15 );
+		add_filter( 'woocommerce_add_to_cart_fragments', [ __CLASS__, 'add_conflict_notice_fragments' ] );
 
 		add_filter( 'woocommerce_product_needs_shipping', [ __CLASS__, 'product_needs_shipping' ], 20, 2 );
 		add_filter( 'woocommerce_cart_needs_shipping', [ __CLASS__, 'cart_needs_shipping' ], 20 );
@@ -78,14 +80,95 @@ class WooEvents_Cart {
 		return count( $seen ) > 1;
 	}
 
+	private static function clear_cart_url(): string {
+		$base = function_exists( 'wc_get_cart_url' ) ? wc_get_cart_url() : home_url( '/' );
+		$url  = add_query_arg( 'we_clear_cart', '1', $base );
+		return function_exists( 'wp_nonce_url' ) ? wp_nonce_url( $url, 'wooevents_clear_cart' ) : $url;
+	}
+
 	private static function clear_cart_link_html(): string {
-		$url = wp_nonce_url(
-			add_query_arg( 'we_clear_cart', '1', function_exists( 'wc_get_cart_url' ) ? wc_get_cart_url() : home_url( '/' ) ),
-			'wooevents_clear_cart'
-		);
-		return ' <a href="' . esc_url( $url ) . '" class="button wc-forward" style="margin-left:8px;">'
+		return ' <a href="' . esc_url( self::clear_cart_url() ) . '" class="button wc-forward" style="margin-left:8px;">'
 			. esc_html( WooEvents_Helpers::t( 'Άδειασμα καλαθιού', 'Clear cart' ) )
 			. '</a>';
+	}
+
+	/**
+	 * Renders a cache-safe wrapper slot for the single-product cart conflict notice.
+	 *
+	 * @param string $context 'event' (on workshop pages) or 'regular' (on standard product pages).
+	 */
+	public static function render_conflict_slot_html( string $context ): string {
+		$context = $context === 'event' ? 'event' : 'regular';
+		$class   = 'wooevents-cart-conflict-slot--' . $context;
+		$flags   = self::cart_event_flags();
+
+		$has_conflict = ( $context === 'event' && $flags['has_non_event'] )
+			|| ( $context === 'regular' && $flags['has_event'] );
+
+		if ( ! $has_conflict ) {
+			return '<div class="' . esc_attr( $class ) . '"></div>';
+		}
+
+		if ( $context === 'event' ) {
+			$title = WooEvents_Helpers::t(
+				'Υπάρχουν ήδη προϊόντα στο καλάθι σου',
+				'You already have products in your cart'
+			);
+			$body = WooEvents_Helpers::t(
+				'Τα workshops κλείνονται σε ξεχωριστή παραγγελία και δεν μπορούν να προστεθούν μαζί με άλλα προϊόντα. Ολοκλήρωσε ή άδειασε πρώτα το καλάθι σου για να κλείσεις τη θέση σου.',
+				'Workshops are booked in a separate order and cannot be added alongside other products. Please complete or clear your cart first to book your spot.'
+			);
+		} else {
+			$title = WooEvents_Helpers::t(
+				'Έχεις ήδη ένα workshop στο καλάθι σου',
+				'You already have a workshop in your cart'
+			);
+			$body = WooEvents_Helpers::t(
+				'Τα workshops αποτελούν αποκλειστική παραγγελία και δεν μπορούν να συνδυαστούν με άλλα προϊόντα. Ολοκλήρωσε ή άδειασε πρώτα το καλάθι σου.',
+				'Workshops are an exclusive order and cannot be combined with other products. Please complete or clear your cart first.'
+			);
+		}
+
+		$cart_url  = function_exists( 'wc_get_cart_url' ) ? wc_get_cart_url() : home_url( '/' );
+		$clear_url = self::clear_cart_url();
+
+		$html  = '<div class="' . esc_attr( $class ) . '">';
+		$html .= '<div class="wooevents-cart-conflict" role="status">';
+		$html .= '<div class="wooevents-cart-conflict__title">' . esc_html( $title ) . '</div>';
+		$html .= '<p class="wooevents-cart-conflict__text">' . esc_html( $body ) . '</p>';
+		$html .= '<div class="wooevents-cart-conflict__actions">';
+		$html .= '<a class="wooevents-cart-conflict__btn wooevents-cart-conflict__btn--primary" href="' . esc_url( $cart_url ) . '">'
+			. esc_html( WooEvents_Helpers::t( 'Προβολή καλαθιού', 'View cart' ) )
+			. '</a>';
+		$html .= '<a class="wooevents-cart-conflict__btn wooevents-cart-conflict__btn--secondary" href="' . esc_url( $clear_url ) . '">'
+			. esc_html( WooEvents_Helpers::t( 'Άδειασμα καλαθιού', 'Clear cart' ) )
+			. '</a>';
+		$html .= '</div></div></div>';
+
+		return $html;
+	}
+
+	public static function render_product_cart_conflict_notice(): void {
+		global $product;
+		$current = $product instanceof WC_Product ? $product : null;
+		if ( ! $current && function_exists( 'get_the_ID' ) && function_exists( 'wc_get_product' ) ) {
+			$maybe = wc_get_product( get_the_ID() );
+			if ( $maybe instanceof WC_Product ) {
+				$current = $maybe;
+			}
+		}
+		if ( ! $current ) {
+			return;
+		}
+
+		$context = WooEvents_Helpers::is_event_product( $current ) ? 'event' : 'regular';
+		echo self::render_conflict_slot_html( $context );
+	}
+
+	public static function add_conflict_notice_fragments( array $fragments ): array {
+		$fragments['.wooevents-cart-conflict-slot--event']   = self::render_conflict_slot_html( 'event' );
+		$fragments['.wooevents-cart-conflict-slot--regular'] = self::render_conflict_slot_html( 'regular' );
+		return $fragments;
 	}
 
 	private static function mixed_cart_message( bool $include_clear_link = true ): string {

@@ -23,7 +23,12 @@ $GLOBALS['we_test_options'] = [];
 function get_option( $k, $d = false ) { return array_key_exists( $k, $GLOBALS['we_test_options'] ) ? $GLOBALS['we_test_options'][ $k ] : $d; }
 function update_option( $k, $v, $a = false ) { $GLOBALS['we_test_options'][ $k ] = $v; return true; }
 function home_url( $p = '/' ) { return 'https://example.com' . $p; }
-function add_query_arg( $a, $u ) { return $u . '?' . http_build_query( $a ); }
+function add_query_arg( $a, $b, $c = null ) {
+	if ( is_array( $a ) ) {
+		return $b . '?' . http_build_query( $a );
+	}
+	return $c . '?' . http_build_query( [ $a => $b ] );
+}
 function wp_get_current_user() { return (object) [ 'first_name' => 'Maria', 'last_name' => 'P', 'user_email' => 'maria@example.com' ]; }
 function get_current_user_id() { return 1; }
 function wp_date( $fmt, $ts, $tz = null ) { return ( new DateTimeImmutable( '@' . $ts ) )->setTimezone( $tz ?? new DateTimeZone( 'Europe/Athens' ) )->format( $fmt ); }
@@ -116,6 +121,7 @@ class WC_Order {
 	public string $email;
 	public string $first_name;
 	public string $last_name;
+	public string $billing_country = '';
 	public array $items;
 	public array $notes = [];
 	public ?DateTimeImmutable $created;
@@ -128,6 +134,8 @@ class WC_Order {
 	public function has_status( $s ): bool { return in_array( $this->status, (array) $s, true ); }
 	public function get_billing_email(): string { return $this->email; }
 	public function get_billing_first_name(): string { return $this->first_name; }
+	public function get_billing_country(): string { return $this->billing_country; }
+	public function set_billing_country( string $country ): void { $this->billing_country = $country; }
 	public function get_billing_last_name(): string { return $this->last_name; }
 	public function get_formatted_billing_full_name(): string { return trim( $this->first_name . ' ' . $this->last_name ); }
 	public function get_billing_phone(): string { return '6900000000'; }
@@ -146,7 +154,26 @@ function wc_get_product( $id ) { return $GLOBALS['we_test_products'][ (int) $id 
 function wc_get_products( $args = [] ) { return array_values( $GLOBALS['we_test_products'] ); }
 function wc_get_order( $id ) { return $GLOBALS['we_test_orders'][ (int) $id ] ?? false; }
 class WE_Fake_Cart { public function get_cart(): array { return $GLOBALS['we_test_cart']; } }
-function WC() { return (object) [ 'cart' => new WE_Fake_Cart() ]; }
+class WE_Fake_Countries {
+	public string $base = 'GR';
+	public array $allowed = [ 'GR' => 'Greece', 'CY' => 'Cyprus' ];
+	public function get_base_country(): string { return $this->base; }
+	public function get_allowed_countries(): array { return $this->allowed; }
+}
+class WE_Fake_Customer {
+	public string $billing_country = '';
+	public function get_billing_country(): string { return $this->billing_country; }
+	public function set_billing_country( string $country ): void { $this->billing_country = $country; }
+}
+$GLOBALS['we_test_countries'] = new WE_Fake_Countries();
+$GLOBALS['we_test_customer']  = new WE_Fake_Customer();
+function WC() {
+	return (object) [
+		'cart'      => new WE_Fake_Cart(),
+		'countries' => $GLOBALS['we_test_countries'],
+		'customer'  => $GLOBALS['we_test_customer'],
+	];
+}
 
 require_once __DIR__ . '/../includes/class-wooevents-helpers.php';
 require_once __DIR__ . '/../includes/class-wooevents-settings.php';
@@ -175,6 +202,12 @@ we_assert( strpos( $reminder['html'], 'data:image/png;base64,' ) !== false, 'Rem
 $review = WooEvents_Emails::render_preview_html( 'review' );
 we_assert( strpos( $review['html'], 'data:image/png;base64,' ) === false, 'Review email has no QR' );
 we_assert( strpos( $review['html'], 'https://example.com/' ) !== false, 'Review email links to a review URL' );
+
+$cancelled = WooEvents_Emails::render_preview_html( 'cancelled' );
+we_assert( strpos( $cancelled['html'], '<!DOCTYPE html>' ) === 0, 'Cancelled email starts with the doctype' );
+we_assert( strpos( $cancelled['html'], 'data:image/png;base64,' ) === false, 'Cancelled email has no QR' );
+we_assert( strpos( $cancelled['html'], 'Κλείσε τη θέση σου' ) !== false, 'Cancelled email includes rebook CTA button' );
+we_assert( strpos( $cancelled['subject'], 'Η θέση σου στο workshop σε περιμένει' ) !== false, 'Cancelled email uses expected default subject' );
 
 // 2. Important update email: placeholders, escaping and header safety.
 $update = WooEvents_Emails::render_update_preview_html( 0, 0, [
@@ -541,5 +574,124 @@ we_assert( WooEvents_Checkout::filter_thankyou_order_received_text( 'Σας ευ
 we_assert( WooEvents_Checkout::filter_thankyou_order_received_text( 'Σας ευχαριστούμε. Έχουμε λάβει την παραγγελία σας.', null ) === 'Σας ευχαριστούμε. Η θέση σας είναι κρατημένη.', 'Event order-received updates thank-you text even when theme passes null $order' );
 we_assert( WooEvents_Checkout::filter_checkout_gettext( 'Σας ευχαριστούμε. Έχουμε λάβει την παραγγελία σας.', 'Thank you. Your order has been received.', 'barberry' ) === 'Σας ευχαριστούμε. Η θέση σας είναι κρατημένη.', 'Event order-received updates direct gettext thank-you text in custom themes' );
 we_assert( WooEvents_Checkout::filter_checkout_gettext( 'Διεύθυνση χρέωσης', 'Billing address', 'woocommerce' ) === 'Στοιχεία Συμμετέχοντα', 'Event order-received updates Billing address heading' );
+
+// 8. Simplified checkout billing country fallback (prevents WC 11.3+ "cannot accept your order without a billing country")
+$GLOBALS['we_test_endpoint'] = '';
+$GLOBALS['we_test_is_checkout'] = true;
+
+// Regular cart: posted data & customer country are untouched
+$GLOBALS['we_test_cart'] = [ [ 'data' => $GLOBALS['we_test_products'][99], 'product_id' => 99, 'variation_id' => 0 ] ];
+$GLOBALS['we_test_customer']->billing_country = '';
+$regular_posted = WooEvents_Checkout::filter_checkout_posted_data( [ 'billing_first_name' => 'Reg' ] );
+we_assert( ! isset( $regular_posted['billing_country'] ), 'Regular cart does not inject billing_country into posted data' );
+we_assert( WooEvents_Checkout::filter_default_billing_country( '' ) === '', 'Regular cart does not override empty default billing country' );
+ob_start();
+WooEvents_Checkout::render_hidden_billing_country();
+we_assert( ob_get_clean() === '', 'Regular cart does not render hidden billing_country input' );
+
+// Event-only cart: missing or disallowed billing_country falls back to store base/allowed country
+$GLOBALS['we_test_cart'] = [ [ 'data' => $GLOBALS['we_test_products'][10], 'product_id' => 10, 'variation_id' => 0 ] ];
+$GLOBALS['we_test_customer']->billing_country = '';
+$event_posted = WooEvents_Checkout::filter_checkout_posted_data( [ 'billing_first_name' => 'Ev' ] );
+we_assert( ( $event_posted['billing_country'] ?? '' ) === 'GR', 'Simplified event checkout injects base billing_country into posted data when missing' );
+
+$event_posted_empty = WooEvents_Checkout::filter_checkout_posted_data( [ 'billing_country' => '' ] );
+we_assert( ( $event_posted_empty['billing_country'] ?? '' ) === 'GR', 'Simplified event checkout replaces empty posted billing_country with base country' );
+
+$event_posted_disallowed = WooEvents_Checkout::filter_checkout_posted_data( [ 'billing_country' => 'US' ] );
+we_assert( ( $event_posted_disallowed['billing_country'] ?? '' ) === 'GR', 'Simplified event checkout replaces disallowed posted billing_country with allowed base country' );
+
+$GLOBALS['we_test_customer']->billing_country = 'CY';
+$event_posted_customer = WooEvents_Checkout::filter_checkout_posted_data( [ 'billing_first_name' => 'Ev' ] );
+we_assert( ( $event_posted_customer['billing_country'] ?? '' ) === 'CY', 'Simplified event checkout preserves customer valid allowed billing_country' );
+
+$GLOBALS['we_test_customer']->billing_country = '';
+we_assert( WooEvents_Checkout::filter_default_billing_country( '' ) === 'GR', 'Simplified event checkout sets default billing_country fallback' );
+WooEvents_Checkout::ensure_checkout_customer_country();
+we_assert( $GLOBALS['we_test_customer']->billing_country === 'GR', 'Simplified event checkout populates empty customer billing_country before totals' );
+
+$store_api_customer = new WE_Fake_Customer();
+WooEvents_Checkout::ensure_store_api_customer_country( $store_api_customer );
+we_assert( $store_api_customer->billing_country === 'GR', 'Store API checkout populates empty customer billing_country' );
+
+ob_start();
+WooEvents_Checkout::render_hidden_billing_country();
+$hidden_country_html = (string) ob_get_clean();
+we_assert( strpos( $hidden_country_html, 'name="billing_country"' ) !== false && strpos( $hidden_country_html, 'value="GR"' ) !== false, 'Simplified event checkout renders hidden billing_country input with fallback country' );
+
+$fake_checkout_with_country = new class {
+	public function get_checkout_fields( string $section = '' ): array {
+		return [ 'billing_country' => [ 'type' => 'country' ] ];
+	}
+};
+ob_start();
+WooEvents_Checkout::render_hidden_billing_country( $fake_checkout_with_country );
+we_assert( ob_get_clean() === '', 'Hidden billing_country input skipped if billing_country field is already present' );
+
+$event_order->billing_country = '';
+WooEvents_Checkout::ensure_order_country_fallback( $event_order, [] );
+we_assert( $event_order->billing_country === 'GR', 'Order creation fallback populates empty billing_country on event order' );
+
+// 9. Proactive single-product cart conflict notice & cart fragments
+$GLOBALS['we_test_cart'] = [];
+we_assert( WooEvents_Cart::render_conflict_slot_html( 'event' ) === '<div class="wooevents-cart-conflict-slot--event"></div>', 'Empty cart renders no workshop conflict notice' );
+we_assert( WooEvents_Cart::render_conflict_slot_html( 'regular' ) === '<div class="wooevents-cart-conflict-slot--regular"></div>', 'Empty cart renders no regular product conflict notice' );
+
+// Regular product in cart -> workshop page shows warning + clear cart link; regular page stays clean
+$GLOBALS['we_test_cart'] = [ [ 'data' => $GLOBALS['we_test_products'][99], 'product_id' => 99, 'variation_id' => 0 ] ];
+$event_conflict = WooEvents_Cart::render_conflict_slot_html( 'event' );
+we_assert( strpos( $event_conflict, 'wooevents-cart-conflict' ) !== false && strpos( $event_conflict, 'we_clear_cart=1' ) !== false, 'Workshop page shows conflict notice with Clear cart link when regular product is in cart' );
+we_assert( WooEvents_Cart::render_conflict_slot_html( 'regular' ) === '<div class="wooevents-cart-conflict-slot--regular"></div>', 'Regular product page stays clean when regular product is in cart' );
+
+// Workshop in cart -> regular product page shows warning; workshop page stays clean; fragments carry both slots
+$GLOBALS['we_test_cart'] = [ [ 'data' => $GLOBALS['we_test_products'][10], 'product_id' => 10, 'variation_id' => 0 ] ];
+$regular_conflict = WooEvents_Cart::render_conflict_slot_html( 'regular' );
+we_assert( strpos( $regular_conflict, 'wooevents-cart-conflict' ) !== false && strpos( $regular_conflict, 'we_clear_cart=1' ) !== false, 'Regular product page shows conflict notice when workshop is in cart' );
+we_assert( WooEvents_Cart::render_conflict_slot_html( 'event' ) === '<div class="wooevents-cart-conflict-slot--event"></div>', 'Workshop page stays clean when workshop is in cart' );
+
+$frags = WooEvents_Cart::add_conflict_notice_fragments( [] );
+we_assert( isset( $frags['.wooevents-cart-conflict-slot--event'], $frags['.wooevents-cart-conflict-slot--regular'] ), 'Cart fragments expose both conflict notice slots for cached pages' );
+
+// 10. Cancelled workshop order email: sends once, links to workshop page, mints no QR tickets, ignores regular orders
+$GLOBALS['we_test_mails'] = [];
+$cancelled_event_order = new WC_Order( 501, 'cancelled', 'nikos@example.com', 'Νίκος', 'Κ', [ new WC_Order_Item_Product( 5011, 10, 1 ) ] );
+$cancelled_regular_order = new WC_Order( 502, 'cancelled', 'other@example.com', 'Άλλος', 'Π', [ new WC_Order_Item_Product( 5021, 99, 1 ) ] );
+$GLOBALS['we_test_orders'][501] = $cancelled_event_order;
+$GLOBALS['we_test_orders'][502] = $cancelled_regular_order;
+
+WooEvents_Settings::update_subset( [
+	'cancelled_enabled' => 'yes',
+	'contact_phone'     => '2310 950479',
+	'contact_email'     => 'sales@airplants.gr',
+] );
+
+WooEvents_Emails::handle_order_cancelled( 502 );
+we_assert( count( $GLOBALS['we_test_mails'] ) === 0, 'Cancelled regular product order does not send workshop recovery email' );
+
+WooEvents_Emails::handle_order_cancelled( 501 );
+we_assert( count( $GLOBALS['we_test_mails'] ) === 1, 'Cancelled workshop order sends recovery email' );
+we_assert( $GLOBALS['we_test_mails'][0]['to'] === 'nikos@example.com', 'Cancelled email addressed to customer' );
+we_assert( strpos( $GLOBALS['we_test_mails'][0]['body'], 'Νίκος' ) !== false, 'Cancelled email personalizes customer first name' );
+we_assert( strpos( $GLOBALS['we_test_mails'][0]['body'], 'Terrarium A' ) !== false, 'Cancelled email includes workshop title' );
+we_assert( strpos( $GLOBALS['we_test_mails'][0]['body'], 'https://example.com/product/10' ) !== false, 'Cancelled email CTA links back to the workshop product page' );
+we_assert( strpos( $GLOBALS['we_test_mails'][0]['body'], '2310 950479' ) !== false && strpos( $GLOBALS['we_test_mails'][0]['body'], 'sales@airplants.gr' ) !== false, 'Cancelled email footer includes store phone and email' );
+we_assert( empty( $GLOBALS['we_test_mails'][0]['embedded'] ), 'Cancelled email embeds no QR images' );
+$ticket_count_501 = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM wp_wooevents_tickets WHERE order_id = 501' );
+we_assert( $ticket_count_501 === 0, 'Cancelled workshop order does not mint QR tickets in tickets table' );
+
+// Second trigger is deduplicated via email_logs
+WooEvents_Emails::handle_order_cancelled( 501 );
+we_assert( count( $GLOBALS['we_test_mails'] ) === 1, 'Duplicate cancelled order status trigger does not resend email' );
+
+// Order edit manual resend still works when forced
+WooEvents_Emails::handle_order_action_send_cancelled( $cancelled_event_order );
+we_assert( count( $GLOBALS['we_test_mails'] ) === 2 && count( $cancelled_event_order->notes ) === 1, 'Manual order action resends cancelled email and logs order note' );
+
+// Respects cancelled_enabled = no
+WooEvents_Settings::update_subset( [ 'cancelled_enabled' => 'no' ] );
+$cancelled_event_order_2 = new WC_Order( 503, 'cancelled', 'eleni@example.com', 'Ελένη', 'Μ', [ new WC_Order_Item_Product( 5031, 10, 1 ) ] );
+$GLOBALS['we_test_orders'][503] = $cancelled_event_order_2;
+WooEvents_Emails::handle_order_cancelled( 503 );
+we_assert( count( $GLOBALS['we_test_mails'] ) === 2, 'Disabled cancelled_enabled setting suppresses automatic cancelled email' );
 
 echo "EMAIL CHECKS PASSED\n";

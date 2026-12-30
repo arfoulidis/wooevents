@@ -372,9 +372,6 @@ class WooEvents_Product {
 		if ( ! function_exists( 'is_product' ) || ! is_product() ) {
 			return;
 		}
-		if ( ! WooEvents_Helpers::is_event_product( get_queried_object_id() ) ) {
-			return;
-		}
 
 		wp_enqueue_style(
 			'wooevents-frontend',
@@ -382,6 +379,11 @@ class WooEvents_Product {
 			[],
 			WOOEVENTS_VERSION
 		);
+
+		if ( ! WooEvents_Helpers::is_event_product( get_queried_object_id() ) ) {
+			return;
+		}
+
 		wp_enqueue_script(
 			'wooevents-frontend',
 			WOOEVENTS_URL . 'assets/wooevents.js',

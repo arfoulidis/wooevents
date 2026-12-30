@@ -12,6 +12,11 @@ class WooEvents_Checkout {
 		add_filter( 'woocommerce_default_address_fields', [ __CLASS__, 'filter_default_address_fields' ], 999 );
 		add_filter( 'woocommerce_get_country_locale', [ __CLASS__, 'filter_country_locale' ], 999 );
 		add_filter( 'pre_option_woocommerce_checkout_phone_field', [ __CLASS__, 'force_blocks_phone_required' ] );
+		add_filter( 'woocommerce_checkout_posted_data', [ __CLASS__, 'filter_checkout_posted_data' ], 20 );
+		add_filter( 'default_checkout_billing_country', [ __CLASS__, 'filter_default_billing_country' ], 20 );
+		add_action( 'woocommerce_after_checkout_billing_form', [ __CLASS__, 'render_hidden_billing_country' ], 20 );
+		add_action( 'woocommerce_before_calculate_totals', [ __CLASS__, 'ensure_checkout_customer_country' ], 20 );
+		add_action( 'woocommerce_store_api_checkout_update_customer_from_request', [ __CLASS__, 'ensure_store_api_customer_country' ], 20, 2 );
 		add_action( 'woocommerce_checkout_create_order', [ __CLASS__, 'ensure_order_country_fallback' ], 20, 2 );
 
 		// Workshop checkout & order-received copy and cancellation policy
@@ -39,9 +44,12 @@ class WooEvents_Checkout {
 		if ( function_exists( 'is_checkout' ) && is_checkout() && ( ! function_exists( 'is_wc_endpoint_url' ) || ! is_wc_endpoint_url() ) ) {
 			return true;
 		}
+		if ( function_exists( 'WC' ) && is_object( WC() ) && is_callable( [ WC(), 'is_store_api_request' ] ) && WC()->is_store_api_request() ) {
+			return true;
+		}
 		if ( defined( 'REST_REQUEST' ) && REST_REQUEST && isset( $_SERVER['REQUEST_URI'] ) ) {
 			$uri = (string) $_SERVER['REQUEST_URI'];
-			if ( strpos( $uri, '/wc/store/' ) !== false ) {
+			if ( strpos( $uri, '/wc/store/' ) !== false || stripos( $uri, '%2Fwc%2Fstore%2F' ) !== false ) {
 				return true;
 			}
 		}
@@ -249,15 +257,118 @@ class WooEvents_Checkout {
 		echo '</div>';
 	}
 
+	private static function resolve_billing_country_fallback( string $current = '' ): string {
+		$base    = '';
+		$allowed = [];
+
+		if ( function_exists( 'WC' ) && is_object( WC() ) && ! empty( WC()->countries ) ) {
+			if ( is_callable( [ WC()->countries, 'get_base_country' ] ) ) {
+				$base = (string) WC()->countries->get_base_country();
+			}
+			if ( is_callable( [ WC()->countries, 'get_allowed_countries' ] ) ) {
+				$raw_allowed = WC()->countries->get_allowed_countries();
+				if ( is_array( $raw_allowed ) ) {
+					$allowed = $raw_allowed;
+				}
+			}
+		}
+
+		return WooEvents_Helpers::resolve_fallback_billing_country( $current, $base, $allowed );
+	}
+
+	public static function filter_checkout_posted_data( array $data ): array {
+		if ( ! self::should_simplify_checkout() ) {
+			return $data;
+		}
+
+		$current = '';
+		if ( isset( $data['billing_country'] ) && is_string( $data['billing_country'] ) && trim( $data['billing_country'] ) !== '' ) {
+			$current = $data['billing_country'];
+		} elseif ( function_exists( 'WC' ) && is_object( WC() ) && ! empty( WC()->customer ) && is_callable( [ WC()->customer, 'get_billing_country' ] ) ) {
+			$current = (string) WC()->customer->get_billing_country();
+		}
+
+		$resolved = self::resolve_billing_country_fallback( $current );
+		if ( $resolved !== '' ) {
+			$data['billing_country'] = $resolved;
+		}
+
+		return $data;
+	}
+
+	public static function filter_default_billing_country( $country ) {
+		if ( ! self::is_checkout_or_store_api() || ! self::should_simplify_checkout() ) {
+			return $country;
+		}
+
+		$resolved = self::resolve_billing_country_fallback( is_string( $country ) ? $country : '' );
+		return $resolved !== '' ? $resolved : $country;
+	}
+
+	public static function render_hidden_billing_country( $checkout = null ): void {
+		if ( ! self::should_simplify_checkout() ) {
+			return;
+		}
+		if ( is_object( $checkout ) && is_callable( [ $checkout, 'get_checkout_fields' ] ) ) {
+			$billing = $checkout->get_checkout_fields( 'billing' );
+			if ( is_array( $billing ) && isset( $billing['billing_country'] ) ) {
+				return;
+			}
+		}
+
+		$current = ( function_exists( 'WC' ) && is_object( WC() ) && ! empty( WC()->customer ) && is_callable( [ WC()->customer, 'get_billing_country' ] ) )
+			? (string) WC()->customer->get_billing_country()
+			: '';
+		$country = self::resolve_billing_country_fallback( $current );
+		if ( $country === '' ) {
+			return;
+		}
+
+		echo '<input type="hidden" name="billing_country" id="billing_country" value="' . esc_attr( $country ) . '" />';
+	}
+
+	public static function ensure_checkout_customer_country( $cart = null ): void {
+		if ( ! self::is_checkout_or_store_api() || ! self::should_simplify_checkout() ) {
+			return;
+		}
+		if ( ! function_exists( 'WC' ) || ! is_object( WC() ) || empty( WC()->customer ) ) {
+			return;
+		}
+		$customer = WC()->customer;
+		if ( ! is_callable( [ $customer, 'get_billing_country' ] ) || ! is_callable( [ $customer, 'set_billing_country' ] ) ) {
+			return;
+		}
+
+		$current  = (string) $customer->get_billing_country();
+		$resolved = self::resolve_billing_country_fallback( $current );
+		if ( $resolved !== '' && $resolved !== $current ) {
+			$customer->set_billing_country( $resolved );
+		}
+	}
+
+	public static function ensure_store_api_customer_country( $customer, $request = null ): void {
+		if ( ! self::should_simplify_checkout() || ! is_object( $customer ) ) {
+			return;
+		}
+		if ( ! is_callable( [ $customer, 'get_billing_country' ] ) || ! is_callable( [ $customer, 'set_billing_country' ] ) ) {
+			return;
+		}
+
+		$current  = (string) $customer->get_billing_country();
+		$resolved = self::resolve_billing_country_fallback( $current );
+		if ( $resolved !== '' && $resolved !== $current ) {
+			$customer->set_billing_country( $resolved );
+		}
+	}
+
 	public static function ensure_order_country_fallback( WC_Order $order, array $data ): void {
 		if ( ! WooEvents_Helpers::is_event_only_order( $order ) ) {
 			return;
 		}
-		if ( $order->get_billing_country() === '' && function_exists( 'WC' ) && WC()->countries ) {
-			$base = (string) WC()->countries->get_base_country();
-			if ( $base !== '' ) {
-				$order->set_billing_country( $base );
-			}
+		$current  = (string) $order->get_billing_country();
+		$resolved = self::resolve_billing_country_fallback( $current );
+		if ( $resolved !== '' && ( $current === '' || ( WooEvents_Settings::get_bool( 'simplify_checkout' ) && $resolved !== $current ) ) ) {
+			$order->set_billing_country( $resolved );
 		}
 	}
 

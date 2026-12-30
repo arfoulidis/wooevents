@@ -275,7 +275,7 @@ class WooEvents_Tickets {
 		return self::get_for_order( $order_id );
 	}
 
-	private static function extract_variation_label( WC_Order_Item_Product $item ): string {
+	public static function extract_variation_label( WC_Order_Item_Product $item ): string {
 		$parts = [];
 		foreach ( $item->get_formatted_meta_data( '_', true ) as $meta ) {
 			$key = trim( wp_strip_all_tags( (string) $meta->display_key ) );

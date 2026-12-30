@@ -225,6 +225,38 @@ class WooEvents_Helpers {
 	}
 
 	/**
+	 * Resolves a valid, allowed ISO country code for simplified workshop checkouts where
+	 * the billing country field is omitted/hidden. Keeps an already-valid allowed country
+	 * when present, otherwise falls back to the store base country or first allowed country.
+	 *
+	 * @param string               $current_country   Posted or customer billing country code.
+	 * @param string               $base_country      Store base country code.
+	 * @param array<string,string> $allowed_countries Map of allowed country codes => names.
+	 */
+	public static function resolve_fallback_billing_country(
+		string $current_country,
+		string $base_country,
+		array $allowed_countries = []
+	): string {
+		$current = strtoupper( trim( $current_country ) );
+		$base    = strtoupper( trim( $base_country ) );
+
+		if ( empty( $allowed_countries ) ) {
+			return $current !== '' ? $current : $base;
+		}
+
+		if ( $current !== '' && array_key_exists( $current, $allowed_countries ) ) {
+			return $current;
+		}
+		if ( $base !== '' && array_key_exists( $base, $allowed_countries ) ) {
+			return $base;
+		}
+
+		$first = array_key_first( $allowed_countries );
+		return is_string( $first ) ? $first : ( $base !== '' ? $base : $current );
+	}
+
+	/**
 	 * Pure helper to filter available payment gateways for workshop vs standard orders.
 	 */
 	public static function filter_payment_gateways_array(
@@ -479,6 +511,11 @@ class WooEvents_Helpers {
 			? $prod_info
 			: ( class_exists( 'WooEvents_Settings' ) ? (string) WooEvents_Settings::get( 'completed_what_to_bring', '' ) : '' );
 
+		$event_url = $product instanceof WC_Product ? (string) $product->get_permalink() : '';
+		if ( $event_url === '' && function_exists( 'home_url' ) ) {
+			$event_url = home_url( '/' );
+		}
+
 		$review_url = $prod_rev;
 		if ( $review_url === '' && class_exists( 'WooEvents_Settings' ) ) {
 			$review_url = (string) WooEvents_Settings::get( 'default_review_url', '' );
@@ -518,6 +555,7 @@ class WooEvents_Helpers {
 			'maps_url'         => $maps_url,
 			'instructor'       => $prod_inst,
 			'extra_info'       => $extra_info,
+			'event_url'        => $event_url,
 			'review_url'       => $review_url,
 		];
 	}

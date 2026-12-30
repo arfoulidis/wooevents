@@ -62,3 +62,70 @@
 	color: #b45309;
 	font-weight: 600;
 }
+
+.wooevents-cart-conflict {
+	background: #fffbeb;
+	border: 1px solid #f59e0b;
+	border-inline-start: 4px solid #b45309;
+	border-radius: 6px;
+	color: #78350f;
+	padding: 14px 16px;
+	margin: 0 0 16px;
+	font-size: 14px;
+	line-height: 1.5;
+}
+
+.wooevents-cart-conflict__title {
+	font-weight: 700;
+	margin: 0 0 4px;
+	color: #78350f;
+}
+
+.wooevents-cart-conflict__text {
+	margin: 0 0 12px;
+	color: #78350f;
+}
+
+.wooevents-cart-conflict__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.wooevents-cart-conflict__btn {
+	display: inline-flex;
+	align-items: center;
+	min-height: 38px;
+	padding: 6px 14px;
+	border-radius: 4px;
+	font-size: 13px;
+	font-weight: 600;
+	text-decoration: none;
+	border: 1px solid #b45309;
+	transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.wooevents-cart-conflict__btn--primary {
+	background: #b45309;
+	color: #ffffff;
+}
+
+.wooevents-cart-conflict__btn--primary:hover {
+	opacity: 0.9;
+	color: #ffffff;
+}
+
+.wooevents-cart-conflict__btn--secondary {
+	background: #ffffff;
+	color: #78350f;
+}
+
+.wooevents-cart-conflict__btn--secondary:hover {
+	background: #fef3c7;
+	color: #78350f;
+}
+
+.wooevents-cart-conflict__btn:focus-visible {
+	outline: 2px solid #78350f;
+	outline-offset: 2px;
+}

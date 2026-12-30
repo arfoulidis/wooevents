@@ -15,12 +15,14 @@ class WooEvents_Emails {
 		add_filter( 'woocommerce_email_enabled_customer_completed_order', [ __CLASS__, 'maybe_suppress_wc_completed_email' ], 20, 3 );
 		add_filter( 'woocommerce_email_enabled_customer_processing_order', [ __CLASS__, 'maybe_suppress_wc_processing_email' ], 20, 3 );
 
-		// Send bespoke workshop confirmation email when order completes
+		// Send bespoke workshop confirmation email when order completes, and recovery email when cancelled
 		add_action( 'woocommerce_order_status_completed', [ __CLASS__, 'handle_order_completed' ], 20, 1 );
+		add_action( 'woocommerce_order_status_cancelled', [ __CLASS__, 'handle_order_cancelled' ], 20, 1 );
 
-		// Order edit screen manual resend action
+		// Order edit screen manual resend actions
 		add_filter( 'woocommerce_order_actions', [ __CLASS__, 'register_order_actions' ], 20, 2 );
 		add_action( 'woocommerce_order_action_wooevents_send_ticket_email', [ __CLASS__, 'handle_order_action_send_ticket' ] );
+		add_action( 'woocommerce_order_action_wooevents_send_cancelled_email', [ __CLASS__, 'handle_order_action_send_cancelled' ] );
 
 		// Calendar .ics download endpoint
 		add_action( 'template_redirect', [ __CLASS__, 'handle_ics_request' ], 1 );
@@ -94,11 +96,29 @@ class WooEvents_Emails {
 		self::send_order_email( $order, 'completed', 0, 0, false );
 	}
 
+	public static function handle_order_cancelled( int $order_id ): void {
+		if ( ! WooEvents_Settings::get_bool( 'cancelled_enabled' ) ) {
+			return;
+		}
+		$order = wc_get_order( $order_id );
+		if ( ! $order instanceof WC_Order || ! WooEvents_Helpers::is_event_only_order( $order ) ) {
+			return;
+		}
+		if ( WooEvents_Tickets::has_email_been_sent( $order_id, 0, 0, 'cancelled' ) ) {
+			return;
+		}
+		self::send_order_email( $order, 'cancelled', 0, 0, false );
+	}
+
 	public static function register_order_actions( array $actions, $order = null ): array {
 		if ( $order instanceof WC_Order && WooEvents_Helpers::is_event_order( $order ) ) {
 			$actions['wooevents_send_ticket_email'] = WooEvents_Helpers::t(
 				'Αποστολή email εισιτηρίου & QR (WooEvents)',
 				'Send Workshop Ticket & QR Email (WooEvents)'
+			);
+			$actions['wooevents_send_cancelled_email'] = WooEvents_Helpers::t(
+				'Αποστολή email ακύρωσης / νέας κράτησης (WooEvents)',
+				'Send Workshop Cancelled / Rebook Email (WooEvents)'
 			);
 		}
 		return $actions;
@@ -113,6 +133,18 @@ class WooEvents_Emails {
 			$ok
 				? WooEvents_Helpers::t( 'Στάλθηκε email εισιτηρίου & QR (WooEvents).', 'Sent WooEvents workshop ticket & QR email.' )
 				: WooEvents_Helpers::t( 'Αποτυχία αποστολής email εισιτηρίου (WooEvents).', 'Failed to send WooEvents workshop ticket email.' )
+		);
+	}
+
+	public static function handle_order_action_send_cancelled( WC_Order $order ): void {
+		if ( ! WooEvents_Helpers::is_event_order( $order ) ) {
+			return;
+		}
+		$ok = self::send_order_email( $order, 'cancelled', 0, 0, true );
+		$order->add_order_note(
+			$ok
+				? WooEvents_Helpers::t( 'Στάλθηκε email ακύρωσης / νέας κράτησης (WooEvents).', 'Sent WooEvents workshop cancelled / rebook email.' )
+				: WooEvents_Helpers::t( 'Αποτυχία αποστολής email ακύρωσης (WooEvents).', 'Failed to send WooEvents workshop cancelled email.' )
 		);
 	}
 
@@ -274,7 +306,7 @@ class WooEvents_Emails {
 	}
 
 	/**
-	 * Sends a custom WooEvents email ('completed', 'reminder', or 'review') for a real order.
+	 * Sends a custom WooEvents email ('completed', 'reminder', 'review', or 'cancelled') for a real order.
 	 */
 	public static function send_order_email(
 		WC_Order $order,
@@ -296,7 +328,7 @@ class WooEvents_Emails {
 		int $variation_id = 0,
 		bool $force = false
 	): string {
-		if ( ! in_array( $type, [ 'completed', 'reminder', 'review' ], true ) ) {
+		if ( ! in_array( $type, [ 'completed', 'reminder', 'review', 'cancelled' ], true ) ) {
 			return 'failed';
 		}
 
@@ -305,24 +337,33 @@ class WooEvents_Emails {
 			return 'failed';
 		}
 
-		$order_id = $order->get_id();
-		$log_pid  = $type === 'completed' ? 0 : $product_id;
-		$log_vid  = $type === 'completed' ? 0 : $variation_id;
+		$order_id       = $order->get_id();
+		$is_order_level = in_array( $type, [ 'completed', 'cancelled' ], true );
+		$log_pid        = $is_order_level ? 0 : $product_id;
+		$log_vid        = $is_order_level ? 0 : $variation_id;
 
-		$all_tickets = WooEvents_Tickets::ensure_tickets_for_order( $order );
-		if ( empty( $all_tickets ) ) {
-			return 'failed';
-		}
-
-		if ( $type !== 'completed' && $product_id > 0 ) {
-			$tickets = array_values( array_filter( $all_tickets, static function ( array $t ) use ( $product_id, $variation_id ): bool {
-				return (int) $t['product_id'] === $product_id && (int) $t['variation_id'] === $variation_id;
-			} ) );
-			if ( empty( $tickets ) ) {
-				$tickets = $all_tickets;
+		if ( $type === 'cancelled' ) {
+			$context = self::build_cancelled_order_context( $order );
+			if ( empty( $context['events'] ) ) {
+				return 'failed';
 			}
 		} else {
-			$tickets = $all_tickets;
+			$all_tickets = WooEvents_Tickets::ensure_tickets_for_order( $order );
+			if ( empty( $all_tickets ) ) {
+				return 'failed';
+			}
+
+			if ( $type !== 'completed' && $product_id > 0 ) {
+				$tickets = array_values( array_filter( $all_tickets, static function ( array $t ) use ( $product_id, $variation_id ): bool {
+					return (int) $t['product_id'] === $product_id && (int) $t['variation_id'] === $variation_id;
+				} ) );
+				if ( empty( $tickets ) ) {
+					$tickets = $all_tickets;
+				}
+			} else {
+				$tickets = $all_tickets;
+			}
+			$context = self::build_order_context( $order, $tickets, false );
 		}
 
 		// Claim this email in the log before sending, so two PHP processes (overlapping cron runs,
@@ -331,7 +372,6 @@ class WooEvents_Emails {
 			return 'skipped';
 		}
 
-		$context     = self::build_order_context( $order, $tickets, false );
 		$attachments = [];
 		if ( $type === 'completed' && WooEvents_Settings::get_bool( 'completed_attach_ics' ) ) {
 			foreach ( $context['events'] as $ev ) {
@@ -357,7 +397,7 @@ class WooEvents_Emails {
 	}
 
 	public static function send_test_email( string $type, string $recipient, int $product_id = 0 ): bool {
-		if ( ! in_array( $type, [ 'completed', 'reminder', 'review' ], true ) ) {
+		if ( ! in_array( $type, [ 'completed', 'reminder', 'review', 'cancelled' ], true ) ) {
 			return false;
 		}
 		$recipient = sanitize_email( $recipient );
@@ -382,7 +422,7 @@ class WooEvents_Emails {
 	}
 
 	public static function render_preview_html( string $type, int $product_id = 0 ): array {
-		if ( ! in_array( $type, [ 'completed', 'reminder', 'review' ], true ) ) {
+		if ( ! in_array( $type, [ 'completed', 'reminder', 'review', 'cancelled' ], true ) ) {
 			$type = 'completed';
 		}
 		$context = self::build_sample_context( $product_id, true );
@@ -830,6 +870,73 @@ class WooEvents_Emails {
 	}
 
 	/**
+	 * Builds email context directly from order line items for cancelled orders so no QR tickets are minted.
+	 */
+	private static function build_cancelled_order_context( WC_Order $order ): array {
+		$first_name = trim( (string) $order->get_billing_first_name() );
+		$last_name  = trim( (string) $order->get_billing_last_name() );
+		$full_name  = trim( $first_name . ' ' . $last_name );
+		if ( $full_name === '' ) {
+			$full_name = trim( (string) $order->get_formatted_billing_full_name() );
+		}
+		if ( $first_name === '' ) {
+			$first_name = $full_name !== '' ? explode( ' ', $full_name )[0] : WooEvents_Helpers::t( 'Φίλε/η', 'Friend' );
+		}
+
+		$events      = [];
+		$seen_keys   = [];
+		$seats_count = 0;
+
+		foreach ( $order->get_items( 'line_item' ) as $item ) {
+			if ( ! $item instanceof WC_Order_Item_Product ) {
+				continue;
+			}
+			$pid = (int) $item->get_product_id();
+			if ( ! WooEvents_Helpers::is_event_product( $pid ) ) {
+				continue;
+			}
+			$vid         = (int) $item->get_variation_id();
+			$seats_count += max( 1, (int) $item->get_quantity() );
+			$key         = $pid . ':' . $vid;
+			if ( isset( $seen_keys[ $key ] ) ) {
+				continue;
+			}
+			$seen_keys[ $key ] = true;
+
+			$vlabel  = WooEvents_Tickets::extract_variation_label( $item );
+			$details = WooEvents_Helpers::get_event_details( $pid, $vid, $vlabel );
+			if ( $details['title'] === '' ) {
+				$details['title'] = (string) $item->get_name();
+			}
+			$events[] = [
+				'details'    => $details,
+				'tickets'    => [],
+				'first_code' => '',
+				'first_sig'  => '',
+				'gcal_url'   => '',
+				'ics_url'    => '',
+			];
+		}
+
+		$primary = $events[0]['details'] ?? WooEvents_Helpers::get_event_details( 0 );
+
+		return [
+			'customer_name'       => $full_name,
+			'customer_first_name' => $first_name,
+			'order_number'        => (string) $order->get_order_number(),
+			'order_total'         => wp_strip_all_tags( (string) $order->get_formatted_order_total() ),
+			'payment_method'      => (string) $order->get_payment_method_title(),
+			'is_test_order'       => $order->get_meta( '_wooevents_test_order' ) === 'yes',
+			'seats_count'         => max( 1, $seats_count ),
+			'events'              => $events,
+			'primary'             => $primary,
+			'tickets'             => [],
+			'inline_qr'           => false,
+			'embed_qr'            => false,
+		];
+	}
+
+	/**
 	 * Context for one unique attendee email (all their seats for the event, possibly across several orders).
 	 *
 	 * @param array<string,mixed> $recipient One entry from get_event_recipients().
@@ -965,6 +1072,9 @@ class WooEvents_Emails {
 		if ( $details['location_name'] === '' ) {
 			$details['location_name'] = (string) get_bloginfo( 'name' );
 		}
+		if ( empty( $details['event_url'] ) ) {
+			$details['event_url'] = home_url( '/' );
+		}
 		if ( $details['review_url'] === '' ) {
 			$details['review_url'] = home_url( '/' );
 		}
@@ -1037,6 +1147,8 @@ class WooEvents_Emails {
 			'{seats_count}'         => (string) $ctx['seats_count'],
 			'{order_number}'        => (string) $ctx['order_number'],
 			'{order_total}'         => (string) $ctx['order_total'],
+			'{contact_phone}'       => trim( (string) WooEvents_Settings::get( 'contact_phone', '' ) ),
+			'{contact_email}'       => trim( (string) WooEvents_Settings::get( 'contact_email', '' ) ),
 			'{site_name}'           => $site_name,
 		];
 	}
@@ -1082,6 +1194,11 @@ class WooEvents_Emails {
 			$badge   = WooEvents_Helpers::replace_placeholders( (string) WooEvents_Settings::get( 'review_badge', '' ), $vars );
 			$heading = WooEvents_Helpers::replace_placeholders( (string) WooEvents_Settings::get( 'review_heading', '' ), $vars );
 			$intro   = WooEvents_Helpers::replace_placeholders( (string) WooEvents_Settings::get( 'review_body', '' ), $vars );
+		} elseif ( $type === 'cancelled' ) {
+			$subject = WooEvents_Helpers::replace_placeholders( (string) WooEvents_Settings::get( 'cancelled_subject', '' ), $vars );
+			$badge   = WooEvents_Helpers::replace_placeholders( (string) WooEvents_Settings::get( 'cancelled_badge', '' ), $vars );
+			$heading = WooEvents_Helpers::replace_placeholders( (string) WooEvents_Settings::get( 'cancelled_heading', '' ), $vars );
+			$intro   = WooEvents_Helpers::replace_placeholders( (string) WooEvents_Settings::get( 'cancelled_body', '' ), $vars );
 		} else {
 			$subject = WooEvents_Helpers::replace_placeholders( (string) WooEvents_Settings::get( 'completed_subject', '' ), $vars );
 			$badge   = WooEvents_Helpers::replace_placeholders( (string) WooEvents_Settings::get( 'completed_badge', '' ), $vars );
@@ -1094,7 +1211,7 @@ class WooEvents_Emails {
 			$subject = $site_name . ' — ' . ( $ctx['primary']['title'] ?? 'Workshop' );
 		}
 
-		$show_event_card    = $type !== 'review' && ( $type !== 'update' || ! empty( $overrides['include_event_details'] ) );
+		$show_event_card    = ! in_array( $type, [ 'review', 'cancelled' ], true ) && ( $type !== 'update' || ! empty( $overrides['include_event_details'] ) );
 		$show_location      = $show_event_card && ( $type === 'reminder' || $type === 'update' || WooEvents_Settings::get_bool( 'completed_show_location' ) );
 		$show_calendar      = ( $type === 'completed' && WooEvents_Settings::get_bool( 'completed_show_calendar' ) )
 			|| ( $type === 'update' && ! empty( $overrides['include_calendar'] ) );

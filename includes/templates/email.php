@@ -278,6 +278,34 @@ defined( 'ABSPATH' ) || exit;
 					</tr>
 					<?php endif; ?>
 
+					<!-- Rebook CTA Block (Cancelled Order Email) -->
+					<?php if ( $type === 'cancelled' ) :
+						$rebook_url   = (string) ( $ctx['primary']['event_url'] ?? home_url( '/' ) );
+						$rebook_label = trim( (string) WooEvents_Settings::get( 'cancelled_button_text', WooEvents_Helpers::t( 'Κλείσε τη θέση σου →', 'Book your spot →' ) ) );
+						$rebook_extra = trim( WooEvents_Helpers::replace_placeholders( (string) WooEvents_Settings::get( 'cancelled_extra_note', '' ), $vars ) );
+						?>
+					<tr>
+						<td style="padding:4px 32px 26px;text-align:center;">
+							<?php if ( $rebook_label !== '' ) : ?>
+							<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:0 auto;">
+								<tr>
+									<td style="background-color:<?php echo esc_attr( $accent ); ?>;border-radius:8px;">
+										<a href="<?php echo esc_url( $rebook_url ); ?>" target="_blank" rel="noopener" style="display:inline-block;padding:15px 30px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;letter-spacing:0.2px;">
+											<?php echo esc_html( $rebook_label ); ?>
+										</a>
+									</td>
+								</tr>
+							</table>
+							<?php endif; ?>
+							<?php if ( $rebook_extra !== '' ) : ?>
+								<p style="margin:18px 0 0;font-size:14px;line-height:1.6;color:#52525b;">
+									<?php echo nl2br( esc_html( $rebook_extra ) ); ?>
+								</p>
+							<?php endif; ?>
+						</td>
+					</tr>
+					<?php endif; ?>
+
 					<!-- What to Bring / Good to Know -->
 					<?php if ( $show_what_to_bring && $what_to_bring_text !== '' ) : ?>
 					<tr>

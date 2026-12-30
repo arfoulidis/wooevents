@@ -128,6 +128,33 @@ class WooEvents_Settings {
 				'Αν μοιραστείς τη δημιουργία σου στα social media, θα χαρούμε πολύ να μας κάνεις tag!',
 				'If you share your creation on social media, we\'d love for you to tag us!'
 			),
+
+			// Automated Cancelled Order Recovery Email
+			'cancelled_enabled'             => 'yes',
+			'cancelled_subject'             => WooEvents_Helpers::t(
+				'Η θέση σου στο workshop σε περιμένει! 🌿',
+				'Your workshop spot is waiting for you! 🌿'
+			),
+			'cancelled_badge'               => WooEvents_Helpers::t(
+				'Η ΚΡΑΤΗΣΗ ΔΕΝ ΟΛΟΚΛΗΡΩΘΗΚΕ',
+				'BOOKING NOT COMPLETED'
+			),
+			'cancelled_heading'             => WooEvents_Helpers::t(
+				'Η θέση σου στο {event_name} σε περιμένει, {customer_first_name}! 🌿',
+				'Your spot at {event_name} is waiting, {customer_first_name}! 🌿'
+			),
+			'cancelled_body'                => WooEvents_Helpers::t(
+				"Γεια σου, {customer_first_name}!\n\nΠαρατηρήσαμε ότι ξεκίνησες τη διαδικασία κράτησης για το {event_name}, αλλά δεν ολοκληρώθηκε η αγορά του εισιτηρίου σου.\n\nΜην αφήσεις τη δημιουργικότητά σου να περιμένει! Μια ξεχωριστή εμπειρία, όμορφες γνωριμίες και στιγμές δημιουργίας με τα δικά σου χέρια σε περιμένουν.\n\nΜπορείς να επιστρέψεις στο site μας και να πραγματοποιήσεις εκ νέου την κράτησή σου, εφόσον υπάρχουν διαθέσιμες θέσεις.",
+				"Hi {customer_first_name}!\n\nWe noticed you started booking a spot for {event_name}, but your ticket purchase was not completed.\n\nDon't let your creativity wait! A unique hands-on experience, great company, and creative moments are waiting for you.\n\nYou can return to our site and complete your booking again, subject to seat availability."
+			),
+			'cancelled_button_text'         => WooEvents_Helpers::t(
+				'Κλείσε τη θέση σου →',
+				'Book your spot →'
+			),
+			'cancelled_extra_note'          => WooEvents_Helpers::t(
+				"Εάν αντιμετώπισες κάποιο πρόβλημα κατά τη διαδικασία πληρωμής ή χρειάζεσαι τη βοήθειά μας, είμαστε εδώ για σένα.\n\nΑνυπομονούμε να δημιουργήσουμε μαζί!\nLet’s get our hands dirty! 🌱\nΗ ομάδα του {site_name}",
+				"If you ran into any issue during payment or need our help, we're right here for you.\n\nWe can't wait to create together! 🌱\nThe {site_name} team"
+			),
 		];
 	}
 
@@ -281,6 +308,14 @@ class WooEvents_Settings {
 			'review_body'                    => self::clean_textarea( (string) ( $input['review_body'] ?? '' ) ),
 			'review_button_text'             => self::clean_text( (string) ( $input['review_button_text'] ?? '' ) ),
 			'review_extra_note'              => self::clean_textarea( (string) ( $input['review_extra_note'] ?? '' ) ),
+
+			'cancelled_enabled'              => ! empty( $input['cancelled_enabled'] ) ? 'yes' : 'no',
+			'cancelled_subject'              => self::clean_text( (string) ( $input['cancelled_subject'] ?? '' ) ),
+			'cancelled_badge'                => self::clean_text( (string) ( $input['cancelled_badge'] ?? '' ) ),
+			'cancelled_heading'              => self::clean_text( (string) ( $input['cancelled_heading'] ?? '' ) ),
+			'cancelled_body'                 => self::clean_textarea( (string) ( $input['cancelled_body'] ?? '' ) ),
+			'cancelled_button_text'          => self::clean_text( (string) ( $input['cancelled_button_text'] ?? '' ) ),
+			'cancelled_extra_note'           => self::clean_textarea( (string) ( $input['cancelled_extra_note'] ?? '' ) ),
 		];
 	}
 
@@ -317,6 +352,13 @@ class WooEvents_Settings {
 			'review_body',
 			'review_button_text',
 			'review_extra_note',
+			'cancelled_enabled',
+			'cancelled_subject',
+			'cancelled_badge',
+			'cancelled_heading',
+			'cancelled_body',
+			'cancelled_button_text',
+			'cancelled_extra_note',
 		];
 	}
 
@@ -345,6 +387,8 @@ class WooEvents_Settings {
 			'{seats_count}'         => WooEvents_Helpers::t( 'Αριθμός θέσεων', 'Number of seats' ),
 			'{order_number}'        => WooEvents_Helpers::t( 'Αριθμός παραγγελίας', 'Order number' ),
 			'{order_total}'         => WooEvents_Helpers::t( 'Ποσό πληρωμής', 'Order total' ),
+			'{contact_phone}'       => WooEvents_Helpers::t( 'Τηλέφωνο επικοινωνίας', 'Contact phone' ),
+			'{contact_email}'       => WooEvents_Helpers::t( 'Email επικοινωνίας', 'Contact email' ),
 			'{site_name}'           => WooEvents_Helpers::t( 'Όνομα καταστήματος', 'Site name' ),
 		];
 	}
