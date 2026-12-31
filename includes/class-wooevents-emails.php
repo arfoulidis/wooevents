@@ -11,13 +11,16 @@ class WooEvents_Emails {
 	const BROADCAST_LOCK_TTL = 180;
 
 	public static function init(): void {
-		// Replace standard WooCommerce completed (and optionally processing) email for event-only orders
+		// Replace standard WooCommerce completed (and optionally processing) & cancelled emails for event-only orders
 		add_filter( 'woocommerce_email_enabled_customer_completed_order', [ __CLASS__, 'maybe_suppress_wc_completed_email' ], 20, 3 );
 		add_filter( 'woocommerce_email_enabled_customer_processing_order', [ __CLASS__, 'maybe_suppress_wc_processing_email' ], 20, 3 );
+		add_filter( 'woocommerce_email_enabled_customer_cancelled_order', [ __CLASS__, 'maybe_suppress_wc_customer_cancelled_email' ], 99, 3 );
+		add_filter( 'woocommerce_email_recipient_cancelled_order', [ __CLASS__, 'filter_wc_cancelled_order_recipient' ], 999, 3 );
+		add_filter( 'woocommerce_email_headers', [ __CLASS__, 'filter_wc_cancelled_order_headers' ], 999, 4 );
 
 		// Send bespoke workshop confirmation email when order completes, and recovery email when cancelled
 		add_action( 'woocommerce_order_status_completed', [ __CLASS__, 'handle_order_completed' ], 20, 1 );
-		add_action( 'woocommerce_order_status_cancelled', [ __CLASS__, 'handle_order_cancelled' ], 20, 1 );
+		add_action( 'woocommerce_order_status_cancelled', [ __CLASS__, 'handle_order_cancelled' ], 20, 2 );
 
 		// Order edit screen manual resend actions
 		add_filter( 'woocommerce_order_actions', [ __CLASS__, 'register_order_actions' ], 20, 2 );
@@ -81,6 +84,98 @@ class WooEvents_Emails {
 		return (bool) $enabled;
 	}
 
+	public static function maybe_suppress_wc_customer_cancelled_email( $enabled, $order = null, $email = null ): bool {
+		if ( ! $enabled ) {
+			return false;
+		}
+		if ( $order instanceof WC_Order && WooEvents_Settings::get_bool( 'cancelled_enabled' ) && WooEvents_Helpers::is_event_only_order( $order ) ) {
+			return false;
+		}
+		return (bool) $enabled;
+	}
+
+	/**
+	 * Strips the customer's billing email from WooCommerce's `cancelled_order` email on event-only orders
+	 * so stores that copy customers on `cancelled_order` don't send the standard product cancellation email
+	 * alongside WooEvents' workshop recovery email.
+	 */
+	public static function filter_wc_cancelled_order_recipient( $recipient, $order = null, $email = null ): string {
+		$recipient_str = is_string( $recipient ) ? $recipient : '';
+		if (
+			$recipient_str === ''
+			|| ! $order instanceof WC_Order
+			|| ! WooEvents_Settings::get_bool( 'cancelled_enabled' )
+			|| ! WooEvents_Helpers::is_event_only_order( $order )
+		) {
+			return $recipient_str;
+		}
+
+		$billing = strtolower( trim( sanitize_email( (string) $order->get_billing_email() ) ) );
+		if ( $billing === '' ) {
+			return $recipient_str;
+		}
+
+		$kept = [];
+		foreach ( explode( ',', $recipient_str ) as $part ) {
+			$trimmed = trim( $part );
+			if ( $trimmed === '' ) {
+				continue;
+			}
+			$addr = $trimmed;
+			if ( preg_match( '/<([^>]+)>/', $trimmed, $m ) ) {
+				$addr = trim( $m[1] );
+			}
+			if ( strtolower( $addr ) === $billing ) {
+				continue;
+			}
+			$kept[] = $trimmed;
+		}
+
+		return implode( ', ', $kept );
+	}
+
+	/**
+	 * Removes the customer's billing email from any Cc/Bcc headers added to `cancelled_order` on event-only orders.
+	 */
+	public static function filter_wc_cancelled_order_headers( $headers, $email_id = '', $order = null, $email = null ) {
+		if (
+			$email_id !== 'cancelled_order'
+			|| ! $order instanceof WC_Order
+			|| ! WooEvents_Settings::get_bool( 'cancelled_enabled' )
+			|| ! WooEvents_Helpers::is_event_only_order( $order )
+		) {
+			return $headers;
+		}
+
+		$billing = strtolower( trim( sanitize_email( (string) $order->get_billing_email() ) ) );
+		if ( $billing === '' ) {
+			return $headers;
+		}
+
+		$is_array = is_array( $headers );
+		$lines    = $is_array ? $headers : preg_split( "/\r\n|\n|\r/", (string) $headers );
+		if ( ! is_array( $lines ) ) {
+			return $headers;
+		}
+
+		$filtered = [];
+		foreach ( $lines as $line ) {
+			if ( ! is_string( $line ) ) {
+				continue;
+			}
+			if ( preg_match( '/^(Cc|Bcc)\s*:\s*(.*)$/i', $line, $m ) ) {
+				$remaining = self::filter_wc_cancelled_order_recipient( $m[2], $order, $email );
+				if ( $remaining !== '' ) {
+					$filtered[] = $m[1] . ': ' . $remaining;
+				}
+				continue;
+			}
+			$filtered[] = $line;
+		}
+
+		return $is_array ? $filtered : implode( "\r\n", $filtered );
+	}
+
 	public static function handle_order_completed( int $order_id ): void {
 		if ( ! WooEvents_Settings::get_bool( 'custom_completed_email' ) ) {
 			return;
@@ -96,18 +191,32 @@ class WooEvents_Emails {
 		self::send_order_email( $order, 'completed', 0, 0, false );
 	}
 
-	public static function handle_order_cancelled( int $order_id ): void {
+	public static function handle_order_cancelled( int $order_id, $order = null ): void {
 		if ( ! WooEvents_Settings::get_bool( 'cancelled_enabled' ) ) {
 			return;
 		}
-		$order = wc_get_order( $order_id );
+		if ( ! $order instanceof WC_Order ) {
+			$order = wc_get_order( $order_id );
+		}
 		if ( ! $order instanceof WC_Order || ! WooEvents_Helpers::is_event_only_order( $order ) ) {
 			return;
 		}
 		if ( WooEvents_Tickets::has_email_been_sent( $order_id, 0, 0, 'cancelled' ) ) {
 			return;
 		}
-		self::send_order_email( $order, 'cancelled', 0, 0, false );
+		$res = self::send_order_email_detailed( $order, 'cancelled', 0, 0, false );
+		if ( $res === 'sent' ) {
+			$order->add_order_note(
+				sprintf(
+					WooEvents_Helpers::t( 'Στάλθηκε αυτόματο email ακύρωσης / νέας κράτησης workshop (WooEvents) στο %s.', 'Sent automated WooEvents workshop cancelled / rebook email to %s.' ),
+					sanitize_email( (string) $order->get_billing_email() )
+				)
+			);
+		} elseif ( $res === 'failed' ) {
+			$order->add_order_note(
+				WooEvents_Helpers::t( 'Αποτυχία αποστολής αυτόματου email ακύρωσης workshop (WooEvents).', 'Failed to send automated WooEvents workshop cancelled email.' )
+			);
+		}
 	}
 
 	public static function register_order_actions( array $actions, $order = null ): array {

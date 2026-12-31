@@ -685,10 +685,21 @@ we_assert( count( $GLOBALS['we_test_mails'] ) === 1, 'Duplicate cancelled order 
 
 // Order edit manual resend still works when forced
 WooEvents_Emails::handle_order_action_send_cancelled( $cancelled_event_order );
-we_assert( count( $GLOBALS['we_test_mails'] ) === 2 && count( $cancelled_event_order->notes ) === 1, 'Manual order action resends cancelled email and logs order note' );
+we_assert( count( $GLOBALS['we_test_mails'] ) === 2 && count( $cancelled_event_order->notes ) === 2, 'Manual order action resends cancelled email and logs order note' );
+
+// Standard WC cancelled emails suppressed for event-only orders, untouched for regular orders
+we_assert( WooEvents_Emails::maybe_suppress_wc_customer_cancelled_email( true, $cancelled_event_order, null ) === false, 'WC customer_cancelled_order suppressed for workshop order' );
+we_assert( WooEvents_Emails::maybe_suppress_wc_customer_cancelled_email( true, $cancelled_regular_order, null ) === true, 'WC customer_cancelled_order kept for regular product order' );
+we_assert( WooEvents_Emails::filter_wc_cancelled_order_recipient( 'sales@airplants.gr, nikos@example.com', $cancelled_event_order, null ) === 'sales@airplants.gr', 'WC cancelled_order strips customer billing email while keeping store admin recipient' );
+we_assert( WooEvents_Emails::filter_wc_cancelled_order_recipient( 'nikos@example.com', $cancelled_event_order, null ) === '', 'WC cancelled_order becomes empty when customer is the only recipient' );
+we_assert( WooEvents_Emails::filter_wc_cancelled_order_recipient( 'sales@airplants.gr, other@example.com', $cancelled_regular_order, null ) === 'sales@airplants.gr, other@example.com', 'WC cancelled_order keeps recipients unchanged for regular product order' );
+$hdrs = WooEvents_Emails::filter_wc_cancelled_order_headers( "Content-Type: text/html\r\nCc: nikos@example.com, sales@airplants.gr\r\nBcc: nikos@example.com", 'cancelled_order', $cancelled_event_order, null );
+we_assert( strpos( $hdrs, 'nikos@example.com' ) === false && strpos( $hdrs, 'Cc: sales@airplants.gr' ) !== false, 'WC cancelled_order strips customer email from Cc/Bcc headers' );
 
 // Respects cancelled_enabled = no
 WooEvents_Settings::update_subset( [ 'cancelled_enabled' => 'no' ] );
+we_assert( WooEvents_Emails::maybe_suppress_wc_customer_cancelled_email( true, $cancelled_event_order, null ) === true, 'WC customer_cancelled_order re-enabled when WooEvents cancelled email is off' );
+we_assert( WooEvents_Emails::filter_wc_cancelled_order_recipient( 'nikos@example.com', $cancelled_event_order, null ) === 'nikos@example.com', 'WC cancelled_order recipient untouched when WooEvents cancelled email is off' );
 $cancelled_event_order_2 = new WC_Order( 503, 'cancelled', 'eleni@example.com', 'Ελένη', 'Μ', [ new WC_Order_Item_Product( 5031, 10, 1 ) ] );
 $GLOBALS['we_test_orders'][503] = $cancelled_event_order_2;
 WooEvents_Emails::handle_order_cancelled( 503 );
